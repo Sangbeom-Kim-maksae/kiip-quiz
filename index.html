@@ -278,6 +278,7 @@
   .lb-table .lb-rank{width:1%; white-space:nowrap;}
   .lb-table .lb-name span{word-break:keep-all;}
   .chip-who{white-space:nowrap;}
+  .belt-next{font-size:12px; font-weight:400; color:var(--text-faint);}
   .chip-btns{display:inline-flex; gap:12px; white-space:nowrap;}
   @media (max-width:520px){
     .avatar-grid{grid-template-columns:repeat(6, 1fr);} .profile-card{flex-wrap:wrap;}
@@ -312,7 +313,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-11-30-51";
+const APP_VERSION = "2026-11-30-52";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -5403,6 +5404,8 @@ async function loadMyScore() {
     const totalScore = Math.round(attempts.reduce((sum, a) => sum + Number(a.score), 0) * 10) / 10;
     const totalPossible = Math.round(attempts.reduce((sum, a) => sum + Number(a.total), 0) * 10) / 10;
     const pct = totalPossible > 0 ? Math.round((totalScore / totalPossible) * 100) : 0;
+    const beltEl = document.getElementById("my-belt");
+    if (beltEl && hasScoreBelt(s)) beltEl.innerHTML = `${beltChipHTML(s, totalScore)} <span class="belt-next">${nextBeltText(totalScore)}</span>`;
     const body = document.getElementById("my-score-body");
     if (!body) return;
     body.innerHTML = b5IsStudent(s)
@@ -5738,7 +5741,7 @@ async function loadLeaderboard() {
       <tbody>
         ${rows.map((r, i) => `<tr>
           <td class="lb-rank ${i === 0 ? "rank-1" : i === 1 ? "rank-2" : i === 2 ? "rank-3" : ""}">${i + 1}</td>
-          <td><button class="lb-name" data-act="view-profile" data-id="${r.st.id}">${avatarHTML(r.st, 30)}<span>${escapeHtml(r.st.name)}${r.st.id === s.id ? " (나)" : ""}</span></button>${isB5 && r.prog && r.prog.badges && r.prog.badges.length ? `<div class="lb-badges">${b5BadgeDefs().filter(b => r.prog.badges.includes(b.key)).map(b => `<span title="${b.name}">${b.icon}</span>`).join("")}</div>` : ""}</td>
+          <td><button class="lb-name" data-act="view-profile" data-id="${r.st.id}">${avatarHTML(r.st, 30)}<span>${escapeHtml(r.st.name)}${r.st.id === s.id ? " (나)" : ""}</span></button>${hasScoreBelt(r.st) && state.leaderboard.tab === "quiz" ? ` ${beltChipHTML(r.st, r.val)}` : ""}${isB5 && r.prog && r.prog.badges && r.prog.badges.length ? `<div class="lb-badges">${b5BadgeDefs().filter(b => r.prog.badges.includes(b.key)).map(b => `<span title="${b.name}">${b.icon}</span>`).join("")}</div>` : ""}</td>
           ${isB5 ? `<td class="lb-num">${escapeHtml(b5StageShort(r.prog ? r.prog.stage : "L1"))}</td>` : ""}
           <td class="lb-num"><b>${r.val}</b></td></tr>`).join("")}
       </tbody>
@@ -6660,11 +6663,25 @@ async function loadB5Home() {
    ============================================================ */
 const AVATARS = ["🐯", "🦁", "🐻", "🐼", "🐨", "🐰", "🦊", "🐶", "🐱", "🐸", "🐵", "🐧", "🦉", "🐢", "🐬", "🦋", "🌻", "🌸", "🍎", "🍊", "🍓", "🍉", "⭐", "🌈"];
 const MOTTO_MAX = 20;
-const CLASS_BELT = {
-  "중급1": { name: "파란띠", color: "var(--blue-belt)" },
-  "중급2": { name: "빨간띠", color: "var(--red-belt)" },
-  "기본5": { name: "검은띠", color: "#222" }
-};
+/* 3·4단계 띠: 그 단계 계정의 누적 점수로 정해짐 (5단계는 띠 대신 배지) */
+const SCORE_BELTS = [
+  { min: 0, name: "흰띠", color: "var(--white-belt)" },
+  { min: 100, name: "노란띠", color: "var(--yellow-belt)" },
+  { min: 500, name: "초록띠", color: "var(--green-belt)" },
+  { min: 1500, name: "파란띠", color: "var(--blue-belt)" },
+  { min: 3000, name: "빨간띠", color: "var(--red-belt)" },
+  { min: 5000, name: "검은띠", color: "#222" }
+];
+function hasScoreBelt(st) { return !!st && (st.class_name === "중급1" || st.class_name === "중급2"); }
+function beltForScore(score) {
+  let b = SCORE_BELTS[0];
+  SCORE_BELTS.forEach(x => { if (Number(score) >= x.min) b = x; });
+  return b;
+}
+function nextBeltText(score) {
+  const next = SCORE_BELTS.find(x => x.min > Number(score));
+  return next ? `${next.name}까지 ${Math.round((next.min - score) * 10) / 10}점` : "최고 띠예요!";
+}
 
 function defaultAvatar(st) {
   const s = String((st && (st.name || st.id)) || "");
@@ -6680,8 +6697,9 @@ function avatarHTML(st, size) {
   const emo = (st && AVATARS.includes(st.avatar)) ? st.avatar : defaultAvatar(st);
   return `<span class="avatar avatar-emoji" style="width:${px}px;height:${px}px;font-size:${Math.round(px * 0.6)}px;">${emo}</span>`;
 }
-function beltChipHTML(st) {
-  const b = CLASS_BELT[st && st.class_name];
+function beltChipHTML(st, score) {
+  if (!hasScoreBelt(st) || score === null || score === undefined) return "";
+  const b = beltForScore(score);
   return b ? `<span class="belt-chip"><span class="belt-dot" style="background:${b.color}"></span>${b.name}</span>` : "";
 }
 
@@ -6691,7 +6709,7 @@ function profileCardHTML(st, mine) {
   <div class="card profile-card">
     ${avatarHTML(st, 64)}
     <div class="profile-main">
-      <div class="profile-name">${escapeHtml(st.name)} ${beltChipHTML(st)}</div>
+      <div class="profile-name">${escapeHtml(st.name)} <span id="${mine ? "my-belt" : ""}"></span></div>
       <div class="profile-motto">${st.motto ? `“${escapeHtml(st.motto)}”` : (mine ? `<span style="color:var(--text-faint)">한마디를 남겨 보세요</span>` : "")}</div>
       ${b5IsStudent(st) ? `<div id="${mine ? "my-badges" : "pv-badges"}"></div>` : ""}
     </div>
@@ -6818,7 +6836,7 @@ function viewProfileView() {
   return `
   <div class="card card-narrow" style="text-align:center;">
     <div style="margin-bottom:10px;">${avatarHTML(st, 110)}</div>
-    <h2 style="margin-bottom:4px;">${escapeHtml(st.name)} ${beltChipHTML(st)}</h2>
+    <h2 style="margin-bottom:4px;">${escapeHtml(st.name)} ${beltChipHTML(st, pv.score)}</h2>
     ${st.motto ? `<p class="lead">“${escapeHtml(st.motto)}”</p>` : ""}
     ${pv.prog ? `<p class="lead">지금 위치: <b>${escapeHtml(b5StageTitle(pv.prog.stage))}</b></p><div style="margin-bottom:10px;">${b5BadgesHTML(pv.prog.badges, 26)}</div>` : ""}
     ${pv.score !== null ? `<p class="lead">점수: <b>${pv.score}점</b></p>` : ""}
@@ -6880,7 +6898,7 @@ function viewTeacherManage() {
     <div class="profile-card" style="box-shadow:none; padding:0; margin-bottom:12px;">
       ${avatarHTML(st, 64)}
       <div class="profile-main">
-        <div class="profile-name">${escapeHtml(st.name)} ${beltChipHTML(st)}</div>
+        <div class="profile-name">${escapeHtml(st.name)} ${beltChipHTML(st, m.score)}</div>
         <div class="profile-motto">${st.motto ? `“${escapeHtml(st.motto)}”` : `<span style="color:var(--text-faint)">(한마디 없음)</span>`}</div>
       </div>
     </div>
