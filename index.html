@@ -359,7 +359,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-08-66";
+const APP_VERSION = "2026-12-08-67";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -539,7 +539,8 @@ async function recordWrongQuestion(studentId, levelKey, qkey) {
       headers: { "Prefer": "resolution=merge-duplicates,return=minimal" },
       body: { student_id: studentId, level_key: levelKey, qkey, last_wrong_at: new Date().toISOString() }
     });
-  } catch (e) { /* 저장 실패해도 화면은 그대로 진행 */ }
+    return true;
+  } catch (e) { return false; /* 저장 실패해도 화면은 그대로 진행 */ }
 }
 async function removeWrongQuestion(studentId, levelKey, qkey) {
   try {
@@ -2226,7 +2227,9 @@ async function b5Check() {
       if (b.wrong.includes(item.qkey)) { b.wrong = b.wrong.filter(k => k !== item.qkey); removeWrongQuestion(s.id, B5_LEVEL, item.qkey); }
     } else {
       if (!b.wrong.includes(item.qkey)) b.wrong.push(item.qkey);
-      recordWrongQuestion(s.id, B5_LEVEL, item.qkey);
+      let saved = await recordWrongQuestion(s.id, B5_LEVEL, item.qkey);
+      if (!saved) saved = await recordWrongQuestion(s.id, B5_LEVEL, item.qkey);
+      if (!saved && !b.saveWarned) { b.saveWarned = true; alert("오답노트 저장에 실패했어요. 인터넷 연결을 확인해 주세요."); }
     }
     b5RecordAttempt(s.id, b.mode === "stage" ? `b5_${p.stage}` : `b5_free_${item.type}`, gained);
   }
@@ -2255,6 +2258,12 @@ async function b5ClearStage() {
   const from = p.stage;
   const next = b5NextStage(from);
   const newBadges = [];
+  // 통과해도 못 맞힌 문제(예: 16문제 중 1문제)는 오답노트에 반드시 남긴다
+  for (const k of b5AllStageKeys(from).filter(k => !p.mastered.includes(k) && b5Item(k))) {
+    if (!b.wrong.includes(k)) b.wrong.push(k);
+    let ok = await recordWrongQuestion(state.student.id, B5_LEVEL, k);
+    if (!ok) await recordWrongQuestion(state.student.id, B5_LEVEL, k);
+  }
   const mu = /^U(\d+)$/.exec(from);
   if (mu && !p.badges.includes(`u${mu[1]}`)) { p.badges.push(`u${mu[1]}`); newBadges.push(`u${mu[1]}`); }
   if (next === "DONE" && !p.badges.includes("done")) { p.badges.push("done"); newBadges.push("done"); }
