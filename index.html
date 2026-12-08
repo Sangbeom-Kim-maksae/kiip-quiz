@@ -57,6 +57,9 @@
   .gd-top h2{margin:0;font-size:20px}
   .gd-x{font-family:inherit;cursor:pointer;background:var(--card-hi);color:var(--text);border:1px solid var(--border);border-radius:50%;width:34px;height:34px;font-size:18px;line-height:1}
   .gd-lang{display:flex;align-items:center;gap:8px;margin:12px 0 4px;flex-wrap:wrap;font-size:13px;color:var(--text-dim)}
+  .gd-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+  .gd-chip{font-family:inherit;cursor:pointer;background:var(--bg-alt);color:var(--text-dim);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:13.5px}
+  .gd-chip.on{background:var(--gold);color:#1b1b1b;border-color:var(--gold);font-weight:700}
   .gd-lang select{font-family:inherit;background:var(--bg-alt);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:7px 10px;font-size:14px}
   .gd-dots{display:flex;gap:5px;justify-content:center;margin:12px 0 4px}
   .gd-dots i{width:8px;height:8px;border-radius:50%;background:var(--border);display:block}
@@ -6063,11 +6066,22 @@ const GUIDE_FLOW = [
   { img: ["s10"], lbl: [["rank"]] }
 ];
 const GUIDE_LANGS = ["en", "vi", "bn", "si", "uz", "ru", "zh", "km", "th"];
+const GUIDE_URL = {};
+function guideImg(k) {
+  if (!GUIDE_URL[k]) {
+    try {
+      const bin = atob(GUIDE_IMGS[k].split(",")[1]), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      GUIDE_URL[k] = URL.createObjectURL(new Blob([u8], { type: "image/jpeg" }));
+    } catch (e) { GUIDE_URL[k] = GUIDE_IMGS[k]; }
+  }
+  return GUIDE_URL[k];
+}
 const guideState = { open: false, i: 0, lang: "en" };
 try { const sv = localStorage.getItem("kiip_guide_lang"); if (sv === "off" || GUIDE_LANGS.includes(sv)) guideState.lang = sv; } catch (e) {}
 function guideTxt(t) { return guideEsc(t).replace(/\{(\d)\}/g, (m, n) => `<i class="gd-n">${n}</i>`); }
 function guideEsc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-function openGuide() { guideState.open = true; guideState.i = 0; renderGuide(); }
+function openGuide() { guideState.open = true; guideState.i = 0; renderGuide(); setTimeout(() => Object.keys(GUIDE_IMGS).forEach(k => { const im = new Image(); im.src = guideImg(k); }), 50); }
 function closeGuide() { guideState.open = false; renderGuide(); }
 function renderGuide() {
   let ov = document.getElementById("guide-overlay");
@@ -6084,7 +6098,7 @@ function renderGuide() {
     body += `<div class="gd-belts"><span style="background:#F5F5F0;color:#222">흰띠</span><span style="background:#F2C744;color:#222">노란띠</span><span style="background:#3FAE68;color:#fff">초록띠</span><span style="background:#3E72E0;color:#fff">파란띠</span><span style="background:#E1524C;color:#fff">빨간띠</span><span style="background:#222;color:#fff">검은띠</span></div>`;
   }
   (fl.img || []).forEach((k, gi) => {
-    body += `<img class="gd-img" alt="" src="${GUIDE_IMGS[k]}">`;
+    body += `<img class="gd-img" alt="" decoding="async" src="${guideImg(k)}">`;
     const ls = (fl.lbl && fl.lbl[gi]) || [];
     if (false && ls.length) body += `<ul class="gd-lg">` + ls.map((key, n) => { const o = GUIDE_LBL[key]; return `<li><b>${n + 1}</b><span>${guideEsc(o.ko)}${on ? `<small lang="${L}">${guideEsc(o[L])}</small>` : ""}</span></li>`; }).join("") + `</ul>`;
   });
@@ -6098,11 +6112,11 @@ function renderGuide() {
       <div class="gd-belts"><span style="background:#F5F5F0;color:#222">흰띠</span><span style="background:#F2C744;color:#222">노란띠</span><span style="background:#3FAE68;color:#fff">초록띠</span><span style="background:#3E72E0;color:#fff">파란띠</span><span style="background:#E1524C;color:#fff">빨간띠</span><span style="background:#222;color:#fff">검은띠</span></div>`;
   }
   const dots = GUIDE_DATA.steps.map((_, i) => `<i class="${i === guideState.i ? "on" : ""}"></i>`).join("");
-  const opts = ["off"].concat(GUIDE_LANGS).map(k => `<option value="${k}"${k === L ? " selected" : ""}>${guideEsc(GUIDE_DATA.names[k])}</option>`).join("");
+  const opts = ["off"].concat(GUIDE_LANGS).map(k => `<button type="button" class="gd-chip${k === L ? " on" : ""}" data-g="lang" data-v="${k}" aria-pressed="${k === L}">${guideEsc(k === "off" ? "한국어만" : GUIDE_DATA.names[k])}</button>`).join("");
   ov.innerHTML = `<div class="gd-box" role="dialog" aria-modal="true" aria-label="사용 방법">
     <div class="gd-top"><h2>📖 사용 방법${on ? ` <small style="font-size:13px;font-weight:400;color:var(--text-dim)" lang="${L}">${t("btn")}</small>` : ""}</h2>
       <button class="gd-x" type="button" aria-label="닫기" data-g="close">×</button></div>
-    <div class="gd-lang"><span>자막 언어 / Subtitle</span><select data-g="lang" aria-label="자막 언어">${opts}</select></div>
+    <div class="gd-lang"><span>자막 언어 / Subtitle</span></div><div class="gd-chips">${opts}</div>
     <div class="gd-dots">${dots}</div><div class="gd-count">${guideState.i + 1} / ${n}</div>
     ${body}
     <div class="gd-nav">
@@ -6113,7 +6127,7 @@ function renderGuide() {
   ov.scrollTop = 0;
   ov.querySelectorAll("[data-g]").forEach(el => {
     const a = el.dataset.g;
-    if (a === "lang") el.onchange = () => { guideState.lang = el.value; try { localStorage.setItem("kiip_guide_lang", el.value); } catch (e) {} renderGuide(); };
+    if (a === "lang") el.onclick = () => { guideState.lang = el.dataset.v; try { localStorage.setItem("kiip_guide_lang", el.dataset.v); } catch (e) {} const top = ov.scrollTop; renderGuide(); ov.scrollTop = top; };
     else el.onclick = () => {
       if (a === "close") closeGuide();
       else if (a === "prev" && guideState.i > 0) { guideState.i--; renderGuide(); }
