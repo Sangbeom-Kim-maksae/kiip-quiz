@@ -365,7 +365,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-11-80";
+const APP_VERSION = "2026-12-11-81";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -825,6 +825,7 @@ function render() {
     case "b5_quiz": html = viewB5Quiz(); break;
     case "b5_check": html = viewB5Check(); break;
     case "b5_clear": html = viewB5Clear(); break;
+    case "b5_pickmenu": html = viewB5PickMenu(); break;
     case "exam_home": html = viewExamHome(); break;
     case "exam_q": html = viewExamQ(); break;
     case "exam_result": html = viewExamResult(); break;
@@ -2540,6 +2541,12 @@ async function b5Check() {
   const p = b.prog;
   let gained = 0;
   b.notice = "";
+  if (b.mode === "pick") {
+    b.sessionCount += 1;
+    b.sessionCorrect += correct ? 1 : 0;
+    setState({ view: "b5_check", b5: { ...b, selectedIdx: b.pickedIdx, correct, gained: 0 } });
+    return;
+  }
   if (b.mode === "note") {
     gained = correct ? 1 : 0;
     if (correct) {
@@ -2577,8 +2584,48 @@ async function b5Check() {
   setState({ view: "b5_check", b5: { ...b, selectedIdx: b.pickedIdx, correct, gained } });
 }
 
+/* 과 골라 복습: 점수·진도·오답노트에 아무것도 저장하지 않음 */
+async function b5PickMenu(notice) {
+  b5IsStudent(state.student);
+  try {
+    await b5LoadExtra();
+    if (!await examIsOpened(state.student.id, B5_LEVEL + ":pick")) { setState({ view: "s_home" }); return; }
+  } catch (e) { alert("불러오지 못했어요. 인터넷 연결을 확인해 주세요."); return; }
+  setState({ view: "b5_pickmenu", pickNotice: notice || "" });
+  window.scrollTo(0, 0);
+}
+function b5PickStart(stage) {
+  const queue = shuffle(b5AllStageKeys(stage).filter(k => b5Item(k)));
+  if (!queue.length) return;
+  state.b5 = { mode: "pick", pickStage: stage, queue, total: queue.length, prog: null, wrong: [], sessionCount: 0, sessionCorrect: 0, sessionScore: 0, notice: "" };
+  b5PickAsk();
+  window.scrollTo(0, 0);
+}
+function b5PickAsk() {
+  const b = state.b5;
+  const qkey = b.queue.shift();
+  setState({ view: "b5_quiz", b5: { ...b, item: shuffleQuestionOptions(b5Item(qkey)), pickedIdx: null, selectedIdx: null, correct: null } });
+}
+function viewB5PickMenu() {
+  const btn = sg => `<button class="btn btn-sm btn-outline" data-act="b5-pickstage" data-stage="${sg}" style="text-align:left;">${escapeHtml(sg[0] === "L" ? b5StageTitle(sg) : b5StageLabel(sg))}</button>`;
+  const stages = B5_STAGES.filter(sg => sg !== "DONE");
+  return `
+  <div class="card">
+    <h2>📚 과 골라 복습</h2>
+    <p class="lead">점수, 진도, 오답노트는 바뀌지 않아요.</p>
+    ${state.pickNotice ? `<div class="msg msg-ok" style="margin-bottom:12px;">${escapeHtml(state.pickNotice)}</div>` : ""}
+    <div style="display:flex; flex-direction:column; gap:6px;">${stages.map(btn).join("")}</div>
+    <div style="margin-top:16px;"><button class="link-btn" data-act="go-s-home">← 도장으로</button></div>
+  </div>
+  ${B5_COPYRIGHT}`;
+}
 async function b5Next() {
   const b = state.b5;
+  if (b.mode === "pick") {
+    if (b.queue.length) { b5PickAsk(); return; }
+    await b5PickMenu(`${b5StageLabel(b.pickStage)} 끝! ${b.sessionCount}문제 중 ${b.sessionCorrect}개 정답`);
+    return;
+  }
   if (b.mode === "note" && !b.forced) {
     if (!b.wrong.length) { setState({ view: "wrong_note_empty" }); return; }
     b5AskNote(false); return;
@@ -2624,6 +2671,7 @@ function b5Header() {
     return `📌 오답노트 · ${escapeHtml(item.src)} · 남은 문제 ${b.wrong.length}개${b.forced ? " · 다 비우면 이어서 풀어요" : ""}`;
   }
   if (b.mode === "review") return `🔁 복습하기 · ${escapeHtml(item.src)} · ${type}`;
+  if (b.mode === "pick") return `📚 ${escapeHtml(b5StageLabel(b.pickStage))} 골라 복습 · ${b.total - b.queue.length}/${b.total} · ${type}`;
   const all = b5AllStageKeys(p.stage);
   const mastered = p.mastered.filter(k => all.includes(k)).length;
   return `${escapeHtml(b5StageTitle(p.stage))} · ${type} · 맞힌 문제 ${mastered}/${b5Need(p.stage)} · 남은 문제 ${p.queue.length}개`;
@@ -2652,7 +2700,9 @@ function viewB5Check() {
   const b = state.b5;
   const item = b.item;
   let msg;
-  if (b.mode === "note") {
+  if (b.mode === "pick") {
+    msg = b.correct ? `⭕ 정답이에요!` : `❌ 오답이에요. 정답은 <b>${item.a + 1}. ${renderQuizText(item.opts[item.a])}</b> 이에요.`;
+  } else if (b.mode === "note") {
     msg = b.correct ? `⭕ 정답이에요! +1점 · 오답노트에서 사라졌어요.` : `❌ 아직이에요. (0점) 정답은 <b>${item.a + 1}. ${renderQuizText(item.opts[item.a])}</b> 이에요. 조금 뒤에 다시 나와요.`;
   } else {
     const pts = b.mode === "review" ? B5_REVIEW_POINTS : B5_POINTS;
@@ -2672,7 +2722,7 @@ function viewB5Check() {
     </div>
     <div class="msg ${b.correct ? "msg-ok" : "msg-error"}" style="margin-top:14px; text-align:center; font-size:16px;">${msg}</div>
     ${item.explain ? `<div class="msg msg-info" style="margin-top:10px;"><b>해설</b> ${escapeHtml(item.explain)}</div>` : ""}
-    <div class="score-label" style="margin-top:10px;">이번에 ${b.sessionCount}문제 풀이 · ${b.sessionCorrect}개 정답 · ${b.sessionScore >= 0 ? "+" : ""}${b.sessionScore}점</div>
+    <div class="score-label" style="margin-top:10px;">이번에 ${b.sessionCount}문제 풀이 · ${b.sessionCorrect}개 정답${b.mode === "pick" ? "" : ` · ${b.sessionScore >= 0 ? "+" : ""}${b.sessionScore}점`}</div>
     <div class="btn-row" style="margin-top:14px;">
       <button class="btn" data-act="b5-next">다음 문제 →</button>
       <button class="btn btn-outline" data-act="go-s-home">그만하기</button>
@@ -2728,6 +2778,11 @@ function viewB5Home() {
       <div class="title">복습하기</div>
       <div class="desc" id="b5-review-desc">통과한 과의 문제를 다시 풀어요</div>
     </button>
+    <button class="action-card" data-act="b5-pickmenu" id="b5-pick-card" style="display:none;">
+      <span class="icon">📚</span>
+      <div class="title">과 골라 복습</div>
+      <div class="desc">원하는 과를 골라 풀어요 (점수 없음)</div>
+    </button>
     <button class="action-card" data-act="b5-exam" id="b5-exam-card" disabled>
       <span class="icon">📝</span>
       <div class="title">${B5_LEVEL === "advanced5" ? "귀화용" : "영주용"} 종합평가</div>
@@ -2767,6 +2822,7 @@ async function loadB5Home() {
     const mb = document.getElementById("my-badges");
     if (mb) mb.innerHTML = b5BadgesHTML(p.badges, 20);
     loadExamCard(p);
+    examIsOpened(s.id, B5_LEVEL + ":pick").then(on => { const pc = document.getElementById("b5-pick-card"); if (pc && on) pc.style.display = ""; }).catch(() => {});
     const limit = p.stage === "DONE" ? B5_NOTE_LIMIT_DONE : B5_NOTE_LIMIT;
     const nd = document.getElementById("wrong-note-desc");
     if (nd) nd.textContent = wrong.length ? `틀린 문제 ${wrong.length}개 (${limit}개가 쌓이면 먼저 풀어야 해요)` : "틀린 문제를 다시 풀어보세요";
@@ -2976,6 +3032,9 @@ function viewProfileView() {
    선생님: 학생 한 명 관리 (프로필 · 점수 · 5단계 진도 · 배지 · 오답노트)
    담임 선생님은 자기 학생만, 관리자 계정은 모든 학생을 관리할 수 있음
    ============================================================ */
+function isFirstTeacher() {
+  return !!state.teacher && state.teacher.id === state.firstTeacherId;
+}
 function canManageStudent(st) {
   if (!state.teacher || !st) return false;
   return state.teacher.id === state.firstTeacherId || st.teacher_id === state.teacher.id;
@@ -2995,7 +3054,9 @@ async function openManage(id) {
     const score = Math.round(at.reduce((n, a) => n + Number(a.score), 0) * 10) / 10;
     let examOpen = null;   // null = 표가 아직 없음
     if (prog) { try { examOpen = await examIsOpened(st.id, levelKey); } catch (e) { /* v79 SQL 실행 전 */ } }
-    setState({ manage: { loading: false, st, levelKey, prog, wrong, score, examOpen } });
+    let pickOpen = null;
+    if (prog) { try { pickOpen = await examIsOpened(st.id, levelKey + ":pick"); } catch (e) { /* 표가 없음 */ } }
+    setState({ manage: { loading: false, st, levelKey, prog, wrong, score, examOpen, pickOpen } });
   } catch (e) {
     alert("불러오지 못했어요: " + e.message);
     setState({ view: "t_admin", manage: null });
@@ -3059,10 +3120,10 @@ function viewTeacherManage() {
   <div class="card">
     <h3>점수</h3>
     <p class="lead">지금 점수: <b>${m.score}점</b></p>
-    <div class="btn-row">
+    ${isFirstTeacher() ? `<div class="btn-row">
       <button class="btn btn-sm btn-outline" data-act="mg-score-edit">점수 고치기</button>
       <button class="btn btn-sm btn-outline" data-act="mg-score-zero">0점으로 초기화</button>
-    </div>
+    </div>` : `<p class="lead" style="font-size:13px;">점수는 관리자 선생님만 바꿀 수 있어요.</p>`}
   </div>
 
   ${p ? `
@@ -3084,6 +3145,8 @@ function viewTeacherManage() {
       ${p.note_lock ? `<button class="btn btn-sm btn-outline" data-act="mg-unlock">오답노트 잠금 풀어 주기</button>` : ""}
     </div>
     ${examManageHTML(m)}
+    ${isFirstTeacher() && m.pickOpen !== null ? `<div style="margin-bottom:14px;"><label style="font-size:13px; color:var(--text-dim);">과 골라 복습 (점수 없음, 모든 과)</label><div>
+      <button class="btn btn-sm ${m.pickOpen ? "btn-outline" : ""}" data-act="mg-pick-toggle">${m.pickOpen ? "과 골라 복습 끄기" : "과 골라 복습 켜기"}</button> <span class="lead" style="font-size:13px;">${m.pickOpen ? "지금 켜져 있어요." : "이 학생에게만 보여요."}</span></div></div>` : ""}
     <label style="font-size:13px; color:var(--text-dim);">배지 (누르면 주기 / 빼기)</label>
     <div class="btn-row">
       ${b5BadgeDefs().map(b => `<button class="btn btn-sm ${p.badges.includes(b.key) ? "" : "btn-outline"}" data-act="mg-badge" data-badge="${b.key}">${b.icon} ${b.name}${p.badges.includes(b.key) ? " ✓" : ""}</button>`).join("")}
@@ -3136,6 +3199,7 @@ async function manageAction(act, el) {
       await manageDo(() => saveProfileFor(st, { motto: null }));
       break;
     case "mg-score-edit": {
+      if (!isFirstTeacher()) return;
       const v = prompt(`${st.name} 학생의 점수를 몇 점으로 바꿀까요? (지금 ${m.score}점)`, String(m.score));
       if (v === null) return;
       const target = Number(v);
@@ -3144,6 +3208,7 @@ async function manageAction(act, el) {
       break;
     }
     case "mg-score-zero":
+      if (!isFirstTeacher()) return;
       if (!confirm(`${st.name} 학생의 점수를 0점으로 초기화할까요?`)) return;
       await manageDo(() => sb("attempts", { method: "POST", headers: { "Prefer": "return=minimal" }, body: { student_id: st.id, game_type: "quiz", unit_key: "adjust", score: -m.score, total: 0 } }), "0점으로 초기화했어요.");
       break;
@@ -3166,6 +3231,12 @@ async function manageAction(act, el) {
       break;
     case "mg-exam-close":
       await manageDo(() => sb(`kiip_exam_open?student_id=eq.${encodeURIComponent(st.id)}&level_key=eq.${m.levelKey}`, { method: "DELETE", headers: { "Prefer": "return=minimal" } }));
+      break;
+    case "mg-pick-toggle":
+      if (!isFirstTeacher()) return;
+      await manageDo(() => m.pickOpen
+        ? sb(`kiip_exam_open?student_id=eq.${encodeURIComponent(st.id)}&level_key=eq.${m.levelKey}:pick`, { method: "DELETE", headers: { "Prefer": "return=minimal" } })
+        : sb("kiip_exam_open?on_conflict=student_id,level_key", { method: "POST", headers: { "Prefer": "resolution=merge-duplicates,return=minimal" }, body: { student_id: String(st.id), level_key: m.levelKey + ":pick" } }));
       break;
     case "mg-unlock":
       await manageDo(() => b5SaveProgress({ ...m.prog, note_lock: false }));
@@ -3266,6 +3337,8 @@ function bindEvents() {
         case "b5-note": b5Enter("note"); break;
         case "b5-review": b5Enter("review"); break;
         case "b5-exam": examEnter(); break;
+        case "b5-pickmenu": b5PickMenu(); break;
+        case "b5-pickstage": b5PickStart(el.dataset.stage); break;
         case "exam-start": examStart(); break;
         case "exam-pick": examPickAnswer(Number(el.dataset.idx)); break;
         case "exam-go": examGo(Number(el.dataset.pos)); break;
