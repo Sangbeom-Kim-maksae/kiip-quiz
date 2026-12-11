@@ -365,7 +365,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-11-85";
+const APP_VERSION = "2026-12-11-87";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -1200,25 +1200,74 @@ function viewStudentHome() {
   </div>`;
 }
 
+/* 정답률 = 맞힌 문제 ÷ 푼 문제. 선생님이 고친 점수(adjust)는 빼고 센다.
+   cur = 최근 7일, prev = 그 전 7일 */
+const ACC_TOP = 5;
+const ACC_MIN_KING = 50;     // 정답왕: 최근 7일에 풀어야 하는 문제 수
+const ACC_KING_PCT = 70;     // 정답왕: 이 정답률 이상만 표시
+const ACC_MIN_GROWTH = 30;   // 성장왕: 두 기간 각각
+const ACC_MIN_MSG = 10;      // 내 성장 메시지: 두 기간 각각
+function accStats(rows) {
+  const now = Date.now(), week = 7 * 86400000;
+  const st = { all: { n: 0, c: 0 }, cur: { n: 0, c: 0 }, prev: { n: 0, c: 0 } };
+  rows.forEach(a => {
+    if (a.unit_key === "adjust" || (a.game_type && a.game_type !== "quiz")) return;
+    const age = now - new Date(a.created_at).getTime();
+    [st.all, age < week ? st.cur : age < 2 * week ? st.prev : null].forEach(b => {
+      if (!b) return;
+      b.n += 1;
+      if (Number(a.score) > 0) b.c += 1;
+    });
+  });
+  return st;
+}
+const accPct = b => b.n ? Math.round(b.c / b.n * 100) : 0;
+function accMessage(st) {
+  if (!st.cur.n) return "오늘 5문제만 같이 풀어 볼까요? 💪";
+  const up = accPct(st.cur) - accPct(st.prev);
+  if (st.cur.n >= ACC_MIN_MSG && st.prev.n >= ACC_MIN_MSG && up > 0) return `지난주보다 정답률이 ${up}% 올랐어요! 👏`;
+  return `최근 7일 동안 ${st.cur.n}문제를 풀었어요. 꾸준한 게 힘이에요!`;
+}
+function accBoardHTML(students, rowsById, me) {
+  const list = students.map(st => ({ st, a: accStats(rowsById[st.id] || []) }));
+  const kings = list.filter(x => x.a.cur.n >= ACC_MIN_KING && accPct(x.a.cur) >= ACC_KING_PCT)
+    .sort((x, y) => accPct(y.a.cur) - accPct(x.a.cur) || y.a.cur.n - x.a.cur.n).slice(0, ACC_TOP);
+  const growth = list.filter(x => x.a.cur.n >= ACC_MIN_GROWTH && x.a.prev.n >= ACC_MIN_GROWTH)
+    .map(x => ({ ...x, up: accPct(x.a.cur) - accPct(x.a.prev) })).filter(x => x.up > 0)
+    .sort((x, y) => y.up - x.up || y.a.cur.n - x.a.cur.n).slice(0, ACC_TOP);
+  const table = (title, note, items, value) => `
+    <h3 style="margin:14px 0 2px;">${title}</h3>
+    <p class="lead" style="font-size:12.5px; margin-bottom:6px;">${note}</p>
+    ${items.length ? `<table class="lb-table"><tbody>${items.map((x, i) => `<tr>
+      <td class="lb-rank ${i === 0 ? "rank-1" : i === 1 ? "rank-2" : i === 2 ? "rank-3" : ""}">${i + 1}</td>
+      <td><button class="lb-name" data-act="view-profile" data-id="${x.st.id}">${avatarHTML(x.st, 30)}<span>${escapeHtml(x.st.name)}${x.st.id === me.id ? " (나)" : ""}</span></button></td>
+      <td class="lb-num"><b>${value(x)}</b></td></tr>`).join("")}</tbody></table>`
+      : `<p class="lead" style="font-size:13px;">아직 없어요. 첫 번째 주인공이 되어 보세요!</p>`}`;
+  return table("🎯 정답왕", `최근 7일에 ${ACC_MIN_KING}문제 이상, 정답률 ${ACC_KING_PCT}% 이상 (상위 ${ACC_TOP}명)`, kings, x => `${accPct(x.a.cur)}%`)
+    + table("🌱 성장왕", `지난주보다 정답률이 많이 오른 ${ACC_TOP}명 (두 주 모두 ${ACC_MIN_GROWTH}문제 이상)`, growth, x => `+${x.up}%`);
+}
+
 async function loadMyScore() {
   const s = state.student;
   if (!s) return;
   try {
-    const attempts = await sbAll(`attempts?student_id=eq.${s.id}&game_type=eq.quiz&select=score,total,unit_key`);
+    const attempts = await sbAll(`attempts?student_id=eq.${s.id}&game_type=eq.quiz&select=score,total,unit_key,created_at`);
     const count = attempts.filter(a => a.unit_key !== "adjust").length;
     const totalScore = Math.round(attempts.reduce((sum, a) => sum + Number(a.score), 0) * 10) / 10;
-    const totalPossible = Math.round(attempts.reduce((sum, a) => sum + Number(a.total), 0) * 10) / 10;
-    const pct = totalPossible > 0 ? Math.round((totalScore / totalPossible) * 100) : 0;
+    const acc = accStats(attempts);
+    const pct = accPct(acc.all);
+    const growthMsg = `<div class="msg msg-info" style="margin-top:12px; text-align:center;">${accMessage(acc)}</div>`;
     const beltEl = document.getElementById("my-belt");
     if (beltEl && hasScoreBelt(s)) beltEl.innerHTML = `${beltChipHTML(s, totalScore)} <span class="belt-next">${nextBeltText(totalScore)}</span>`;
     const body = document.getElementById("my-score-body");
     if (!body) return;
     body.innerHTML = b5IsStudent(s)
       ? `<div class="score-big" style="margin-top:12px;">${totalScore}<span style="font-size:22px;color:var(--text-faint);">점</span></div>
-      <div class="score-label">누적 점수 · ${count}문제 풀이</div>`
+      <div class="score-label">누적 점수 · ${count}문제 풀이</div>${growthMsg}`
       : `
       <div class="score-big">${totalScore}<span style="font-size:22px;color:var(--text-faint);">점</span></div>
       <div class="score-label">누적 획득 점수 · ${count}문제 풀이 · 정답률 ${pct}%</div>
+      ${growthMsg}
     `;
   } catch (e) {
     const body = document.getElementById("my-score-body");
@@ -1513,7 +1562,7 @@ async function loadLeaderboard() {
     const students = await sb(`students?class_name=eq.${encodeURIComponent(s.class_name)}&year=eq.${s.year}&semester=eq.${s.semester}&teacher_id=eq.${s.teacher_id}&status=eq.approved&select=id,name,class_name,avatar,photo`);
     const ids = students.map(st => st.id);
     if (ids.length === 0) { document.getElementById("lb-body").innerHTML = `<div class="empty">아직 데이터가 없어요.</div>`; return; }
-    const attempts = await sbAll(`attempts?student_id=in.(${ids.join(",")})&select=student_id,game_type,score,total`);
+    const attempts = await sbAll(`attempts?student_id=in.(${ids.join(",")})&select=student_id,game_type,score,total,unit_key,created_at`);
     const totals = {};
     ids.forEach(id => totals[id] = { reading: 0, quiz: 0, oral: 0 });
     attempts.forEach(a => {
@@ -1539,7 +1588,11 @@ async function loadLeaderboard() {
 
     const body = document.getElementById("lb-body");
     if (!body) return;
+    const rowsById = {};
+    attempts.forEach(a => { (rowsById[a.student_id] = rowsById[a.student_id] || []).push(a); });
     body.innerHTML = `
+    ${accBoardHTML(students, rowsById, s)}
+    <h3 style="margin:18px 0 2px;">🏆 점수 순위</h3>
     <p class="lead" style="font-size:13px;">친구 이름을 누르면 프로필을 볼 수 있어요.</p>
     <table class="lb-table">
       <thead><tr><th class="lb-rank">순위</th><th>이름</th>${isB5 ? `<th class="lb-num">과</th>` : ""}<th class="lb-num">점수</th></tr></thead>
