@@ -365,7 +365,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-11-79";
+const APP_VERSION = "2026-12-11-80";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -689,8 +689,8 @@ async function sb(path, opts = {}) {
     const errText = await res.text().catch(() => "");
     throw new Error(`Supabase 오류 (${res.status}): ${errText.slice(0, 200)}`);
   }
-  if (res.status === 204) return null;
-  return res.json();
+  const text = await res.text();   // return=minimal 저장은 내용 없이 201/200으로 와요
+  return text ? JSON.parse(text) : null;
 }
 
 async function hashPassword(pw) {
