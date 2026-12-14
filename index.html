@@ -375,7 +375,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-12-88";
+const APP_VERSION = "2026-12-14-89";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -2089,7 +2089,8 @@ function midBuild(used, usedPr) {
   items[0].pr = Number(pr.slice(1));
   return items;
 }
-const midScore = (correct, total) => Math.round(correct / total * 1000) / 10;
+const MID_PER_Q = 2.5;   // 한 문제 2.5점, 28문제 70점 만점
+const midScore = (correct) => Math.round(correct * MID_PER_Q * 10) / 10;
 
 /* 내 누적 점수 (같은 화면에서 두 번 부르면 한 번만 가져옴) */
 let MY_ATTEMPTS = { p: null, t: 0 };
@@ -2188,7 +2189,7 @@ async function midSubmit() {
   if (!confirm("채점할까요? 채점한 뒤에는 답을 바꿀 수 없어요.")) return;
   x.submitting = true;
   const correct = row.items.filter((it, i) => row.answers[i] === it.a).length;
-  const score = midScore(correct, row.items.length);
+  const score = midScore(correct);
   try {
     await EXAM_SAVE;
     const saved = await sb(`kiip_exams?id=eq.${row.id}&done=eq.false`, { method: "PATCH", body: { answers: row.answers, done: true, score, correct, submitted_at: new Date().toISOString() } });
@@ -2219,7 +2220,7 @@ function viewMidHome() {
   return `
   <div class="card">
     <h2>📝 4단계 중간평가</h2>
-    <p class="lead">필기 ${MID_COUNT}문제 · 100점으로 환산해요. 모두 푼 뒤에 점수와 정답, 해설이 나와요. 중간에 그만해도 저장돼요.</p>
+    <p class="lead">필기 ${MID_COUNT}문제 · 한 문제 2.5점, 70점 만점이에요. 모두 푼 뒤에 점수와 정답, 해설이 나와요. 중간에 그만해도 저장돼요.</p>
     <p class="lead" style="font-size:13px;">실전 모의고사 문제와 3·4단계 기존 문제가 섞여 나와요. 이 시험은 순위표 점수에 들어가지 않아요.</p>
     <div class="btn-row">
       ${cur ? `<button class="btn" data-act="mid-start">이어 풀기 (${cur.answers.filter(a => a !== null).length}/${cur.items.length}) →</button>`
@@ -2230,7 +2231,7 @@ function viewMidHome() {
   <div class="card">
     <h3>지난 결과</h3>
     ${past.length ? `<div class="table-wrap"><table><tbody>
-      ${past.map(r => `<tr><td>${examDate(r.submitted_at || r.created_at)}</td><td><b>${Number(r.score)}점</b> / 100</td><td>${r.correct}/${r.items.length}</td><td><button class="btn btn-sm btn-outline" data-act="mid-view" data-id="${r.id}">보기</button></td></tr>`).join("")}
+      ${past.map(r => `<tr><td>${examDate(r.submitted_at || r.created_at)}</td><td><b>${midScore(r.correct)}점</b> / 70</td><td>${r.correct}/${r.items.length}</td><td><button class="btn btn-sm btn-outline" data-act="mid-view" data-id="${r.id}">보기</button></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="lead">아직 없어요.</p>`}
     <div style="margin-top:14px;"><button class="link-btn" data-act="go-s-home">← 도장으로</button></div>
   </div>
@@ -2269,9 +2270,9 @@ function viewMidResult() {
   return `
   <div class="card" style="text-align:center;">
     <h2>4단계 중간평가 결과</h2>
-    <div class="score-big">${Number(row.score)}<span style="font-size:22px;color:var(--text-faint);">점 / 100점</span></div>
+    <div class="score-big">${midScore(row.correct)}<span style="font-size:22px;color:var(--text-faint);">점 / 70점</span></div>
     <div class="score-label">맞힌 문제 ${row.correct}/${row.items.length}</div>
-    <p class="lead" style="font-size:13px; margin-top:10px;">필기 문제만 100점으로 바꾼 연습용 점수예요. 실제 시험에는 작문과 구술이 더해져요.</p>
+    <p class="lead" style="font-size:13px; margin-top:10px;">필기 점수예요 (문제당 2.5점). 실제 시험에는 작문과 구술이 더해져요.</p>
     <div class="btn-row" style="justify-content:center;">
       <button class="btn btn-sm ${x.wrongOnly ? "btn-outline" : ""}" data-act="mid-filter" data-wrong="0">전체 보기</button>
       <button class="btn btn-sm ${x.wrongOnly ? "" : "btn-outline"}" data-act="mid-filter" data-wrong="1">틀린 문제만 (${wrongCount})</button>
