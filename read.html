@@ -34,20 +34,32 @@ table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}td{borde
 .say small{display:block;font-size:13px;margin-top:4px}.say small.no{color:var(--hi)}.say small.ok{color:var(--acc)}
 .tab.lock{opacity:.55}.star{text-align:center;font-size:22px;min-height:6px}.teacher{margin-top:28px;text-align:center;font-size:12px;color:var(--mut)}.teacher button{font:inherit;border:0;background:none;color:var(--mut);text-decoration:underline;cursor:pointer}
 .it{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;font:inherit;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px;margin-top:7px;cursor:pointer}.it small{color:var(--mut)}.it span:last-child{white-space:nowrap;font-weight:700;color:var(--acc)}.back{font:inherit;border:0;background:none;color:var(--acc);font-weight:700;padding:6px 0;cursor:pointer}[hidden]{display:none!important}
-</style></head><body><main>
-<p><a href="index.html" id="back" onclick="if(history.length>1){history.back();return false}">← 도장으로 돌아가기</a></p>
+</style><script>
+(function(){if(!/KAKAOTALK/i.test(navigator.userAgent))return;
+ var u=location.href,a=/Android/i.test(navigator.userAgent);
+ var go=a?"intent://"+u.replace(/^https?:\/\//,"")+"#Intent;scheme=https;package=com.android.chrome;end":"kakaotalk://web/openExternal?url="+encodeURIComponent(u);
+ document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.id="kakao";d.style.cssText="border:2px solid #c0392b;border-radius:12px;padding:12px;margin:0 0 12px";
+  d.innerHTML="<b>카카오톡에서는 마이크와 소리가 잘 안 돼요.</b><br><a id=\"ext\" style=\"display:inline-block;margin-top:8px;font-size:18px\">"+(a?"Chrome":"Safari")+"에서 열기</a>";
+  document.querySelector("main").prepend(d);document.getElementById("ext").href=go;});
+ setTimeout(function(){location.href=go},300);})();
+</script>
+</head><body><main>
+<p><a href="index.html" id="dojo">← 도장으로 돌아가기</a></p>
 <h1 id="ttl">읽기 게임 · 3단계 1·2과</h1>
 <p class="sub" id="sub">샘플 앱 · 점수 규칙은 임시 · 음성은 기기의 임시 음성</p>
 <div id="home"><div class="total" id="all"></div><div class="seg"><button class="sg on" id="u1">1과</button><button class="sg" id="u2">2과</button></div><div id="list"></div></div>
 <div id="setView" hidden><button class="back" id="back">← 목록으로</button>
 <div class="total" id="total"></div>
 <div class="seg"><button class="sg on" id="segR">① 지문 읽기</button><button class="sg" id="segD">② 대화 연습</button></div>
+<div class="seg"><button class="sg on" id="slow">🐢 천천히</button><button class="sg" id="norm">보통 속도</button></div>
+<label style="display:block;margin:0 0 10px;font-size:14px"><input type="checkbox" id="vrec"> 🔴 내 목소리를 녹음해서 다시 듣기</label>
 <div id="readView">
 <div class="tabs" id="tabs"></div>
 <div class="card" id="text"></div>
-<label id="guideL"><input type="checkbox" id="guide" checked> 읽을 때 색 안내 (원어민 속도)</label>
+<label id="guideL"><input type="checkbox" id="guide" checked> 읽을 때 색 안내 (위에서 고른 속도)</label>
 <div class="btns"><button class="b" id="listen">▶ 듣기</button><button class="b main" id="rec">🎤 읽기 시작</button></div>
 <div id="msg"></div>
+<div id="myv"></div>
 <div class="card" id="result" hidden></div>
 </div>
 <div id="dlgView" hidden>
@@ -100,10 +112,12 @@ let raf=0;
 function paint(t){document.querySelectorAll("#text .c").forEach(el=>el.classList.toggle("lit",t>=0&&SY[el.dataset.k].t<=t))}
 function run(clock){cancelAnimationFrame(raf);const f=()=>{const t=clock();paint(t);if(t<NATIVE+.3)raf=requestAnimationFrame(f)};f()}
 const TTS=window.speechSynthesis;let spk=0;
+let RATE=.75;try{if(localStorage.getItem("read_rate")==="1")RATE=1}catch(e){}
+function setRate(v){RATE=v;try{localStorage.setItem("read_rate",String(v))}catch(e){}$("slow").classList.toggle("on",v<1);$("norm").classList.toggle("on",v===1)}
 function speak(text,then){const id=++spk;let done=false;const go=()=>{if(!done&&id===spk){done=true;clearTimeout(tm);if(then)then()}};
- const tm=setTimeout(go,TTS?text.length*260+4000:1200);
+ const tm=setTimeout(go,TTS?text.length*260/RATE+4000:1200);
  if(!TTS||!window.SpeechSynthesisUtterance){return}
- TTS.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="ko-KR";const v=TTS.getVoices().find(x=>x.lang&&x.lang.startsWith("ko"));if(v)u.voice=v;u.onend=go;u.onerror=go;TTS.speak(u)}
+ TTS.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="ko-KR";u.rate=RATE;const v=TTS.getVoices().find(x=>x.lang&&x.lang.startsWith("ko"));if(v)u.voice=v;u.onend=go;u.onerror=go;TTS.speak(u)}
 function hush(){spk++;if(TTS)TTS.cancel()}
 let listening=false;
 function stopAll(){listening=false;hush();cancelAnimationFrame(raf);paint(-1);$("listen").textContent="▶ 듣기"}
@@ -168,6 +182,36 @@ function show(text,secs){
  renderTabs();renderText();explain(mode);$("result").scrollIntoView({behavior:"smooth",block:"start"});
 }
 
+// 점수 아래 선택 버튼
+const navRow=(prev,next,locked)=>`<div class="nav" style="display:flex;gap:6px;margin-top:14px">`+
+ [["again","↻ 다시 하기"],["prev",prev],["next",(locked?"🔒 ":"")+next]].filter(x=>x[1]).map(x=>`<button class="b${x[0]==="again"?" main":""}" data-nav="${x[0]}" style="flex:1;font-size:14px;padding:11px 4px"${x[0]==="next"&&locked?" disabled":""}>${x[1]}</button>`).join("")+`</div>`;
+const toTop=()=>$("setView").scrollIntoView({behavior:"smooth",block:"start"});
+const explain0=explain;
+explain=function(m){explain0(m);if($("result").hidden)return;
+ $("result").insertAdjacentHTML("beforeend",navRow(m>0?"← 이전 모드":"",m<2?"다음 모드 →":"대화 연습 →",m<2?!opened(m+1):!talkOpen()))};
+$("result").addEventListener("click",e=>{const b=e.target.closest("[data-nav]");if(!b||busy)return;const k=b.dataset.nav;
+ if(k==="again"){$("rec").scrollIntoView({block:"center"});$("rec").click();return}
+ $("myv").innerHTML="";
+ if(k==="next"&&mode===2){view(true);toTop();return}
+ $("tabs").querySelector(`.tab[data-i="${mode+(k==="next"?1:-1)}"]`).click();toTop()});
+const finishTalk0=finishTalk;
+finishTalk=function(){finishTalk0();$("dres").insertAdjacentHTML("beforeend",navRow(step>0?"← 이전 모드":"← 지문 읽기",step<2?"다음 모드 →":"",step<2&&!talkOpened(step+1)))};
+$("dres").addEventListener("click",e=>{const b=e.target.closest("[data-nav]");if(!b)return;const k=b.dataset.nav;
+ if(k==="again"){talkReset();$("dgo").click();toTop();return}
+ if(k==="prev"&&step===0){view(false);toTop();return}
+ step+=k==="next"?1:-1;talkReset();toTop()});
+
+// 내 목소리 녹음 (이 화면에만 잠깐 보관, 저장·전송 안 함)
+let vcur=null,clips=[];
+try{$("vrec").checked=localStorage.getItem("read_vrec")==="1"}catch(e){}
+$("vrec").onchange=()=>{try{localStorage.setItem("read_vrec",$("vrec").checked?"1":"0")}catch(e){}};
+function vStart(){vStop();if(!$("vrec").checked||!window.MediaRecorder||!navigator.mediaDevices)return;const h=vcur={};
+ navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{const off=()=>st.getTracks().forEach(t=>t.stop());if(h.end){off();return}
+  const m=new MediaRecorder(st),ch=[];m.ondataavailable=e=>ch.push(e.data);m.onstop=()=>{off();if(h.cb&&ch.length)h.cb(URL.createObjectURL(new Blob(ch,{type:m.mimeType})))};h.m=m;m.start()}).catch(()=>{})}
+function vStop(cb){const h=vcur;vcur=null;if(!h)return;h.end=true;h.cb=cb;if(h.m&&h.m.state!=="inactive")h.m.stop()}
+$("tabs").addEventListener("click",()=>{$("myv").innerHTML=""});
+$("chat").addEventListener("click",e=>{const b=e.target.closest(".mine");if(b&&dstate!=="listening"&&dstate!=="asking")new Audio(clips[+b.dataset.i]).play()});
+
 // 음성 인식
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let busy=false,recog=null,done="",cur="",t0=0,t1=0,cnt=0;
@@ -184,18 +228,18 @@ function session(){
  r.onend=()=>{if(recog!==r)return;done=(done+" "+cur).trim();cur="";if(busy==="rec")session();else if(busy==="stop")finish()};
  try{r.start()}catch(e){busy=false;end(false);$("msg").textContent="음성 인식을 시작할 수 없습니다."}
 }
-function end(keep){clearTimeout(idle);clearInterval(cnt);cancelAnimationFrame(raf);paint(-1);if(!keep&&recog){const r=recog;recog=null;try{r.abort()}catch(e){}}
+function end(keep){clearTimeout(idle);clearInterval(cnt);cancelAnimationFrame(raf);paint(-1);if(!keep)vStop();if(!keep&&recog){const r=recog;recog=null;try{r.abort()}catch(e){}}
  $("rec").textContent="🎤 읽기 시작";$("rec").className="b main";$("rec").disabled=false;$("listen").disabled=false}
-function finish(){if(busy!=="stop")return;busy=false;recog=null;end(true);$("msg").textContent="";show(done,(t1-t0)/1000)}
+function finish(){if(busy!=="stop")return;busy=false;recog=null;vStop(u=>{$("myv").innerHTML=`<div class="card"><b>🔊 내가 읽은 소리</b><audio controls src="${u}" style="width:100%;margin-top:8px"></audio></div>`});end(true);$("msg").textContent="";show(done,(t1-t0)/1000)}
 $("rec").onclick=()=>{
  if(busy==="rec"){stopRead();return}
  if(busy)return;
  if(!SR){$("msg").textContent="이 브라우저는 음성 인식이 안 됩니다. Chrome에서 열어 주세요.";return}
- stopAll();busy="rec";done="";cur="";t0=t1=0;$("result").hidden=true;$("listen").disabled=true;
+ stopAll();busy="rec";done="";cur="";t0=t1=0;$("myv").innerHTML="";vStart();$("result").hidden=true;$("listen").disabled=true;
  $("rec").textContent="■ 다 읽었어요";$("rec").className="b stop";$("rec").disabled=true;
  session();let c=3;$("msg").textContent="준비... "+c;
  cnt=setInterval(()=>{c--;if(c>0){$("msg").textContent="준비... "+c;return}clearInterval(cnt);if(busy!=="rec")return;$("msg").textContent="읽으세요! 다 읽으면 점수가 나옵니다.";$("rec").disabled=false;wait(12000);
-  if(mode<2&&$("guide").checked){const s=performance.now();run(()=>(performance.now()-s)/1000)}},700);
+  if(mode<2&&$("guide").checked){const s=performance.now();run(()=>(performance.now()-s)/1000*RATE)}},700);
 };
 
 // 대화 연습
@@ -210,18 +254,18 @@ function renderTalk(){
   const r=res[i],a=t.ans[r?r.ans:pick[i]];
   const me=r||step==0?markKeys(a.m):step==1?a.keys.map(k=>"<u>"+k+"</u>").join(" · "):"( 대답해 보세요 )";
   const fb=!r?"":r.miss.length?`<small class="no">안 들린 말: ${r.miss.join(", ")}</small>`:'<small class="ok">✅ 잘했어요</small>';
-  return `<div class="say"><b>가</b>${t.q}</div><div class="say me ${i==turn&&!r?"now":""}"><b>나</b>${me}${fb}</div>`}).join("");
+  return `<div class="say"><b>가</b>${t.q}</div><div class="say me ${i==turn&&!r?"now":""}"><b>나</b>${me}${fb}${r&&clips[i]?`<br><button class="b mine" data-i="${i}" style="font-size:13px;padding:6px 10px;margin-top:6px">🔊 내 대답 듣기</button>`:""}</div>`}).join("");
  if(turn>=0){const e=$("chat").querySelectorAll(".say.me")[turn];if(e)e.scrollIntoView({block:"nearest"})}
 }
 const btn=(t,off)=>{$("dgo").textContent=t;$("dgo").disabled=!!off};
-function talkStop(){clearTimeout(didle);clearTimeout(dnext);hush();if(drec){const r=drec;drec=null;try{r.abort()}catch(e){}}}
-function talkReset(){talkStop();$("dres").hidden=true;turn=-1;res=[];newPick();dstate="ready";$("dmsg").textContent="";btn("▶ 대화 시작");renderTalk()}
+function talkStop(){vStop();clearTimeout(didle);clearTimeout(dnext);hush();if(drec){const r=drec;drec=null;try{r.abort()}catch(e){}}}
+function talkReset(){talkStop();clips=[];$("dres").hidden=true;turn=-1;res=[];newPick();dstate="ready";$("dmsg").textContent="";btn("▶ 대화 시작");renderTalk()}
 function ask(){dstate="asking";$("dmsg").textContent="듣기";btn("듣는 중...",true);renderTalk();speak(TURNS[turn].q,listenMe)}
 function retryWith(msg){dstate="retry";$("dmsg").textContent=msg;btn("🎤 다시 말하기")}
 function listenMe(){
  if(dstate!=="asking"&&dstate!=="retry")return;
  if(!SR){retryWith("이 브라우저는 음성 인식이 안 됩니다. Chrome에서 열어 주세요.");return}
- hush();dstate="listening";dtext="";let err="";const t0=performance.now();let started=0;
+ hush();dstate="listening";dtext="";vStart();let err="";const t0=performance.now();let started=0;
  const r=new SR();drec=r;r.lang="ko-KR";r.continuous=true;r.interimResults=true;
  r.onspeechstart=()=>{if(!started)started=performance.now()};
  r.onresult=e=>{if(!started)started=performance.now();r.quick=started-t0<=5000;const a=[];for(const x of e.results){const t=x[0].transcript.trim();if(a.length&&t.startsWith(a[a.length-1]))a[a.length-1]=t;else a.push(t)}
@@ -237,12 +281,12 @@ function common(a,b){const d=new Array(b.length+1).fill(0);for(const x of a){let
 function judge(err){
  clearTimeout(didle);const quick=!!(drec&&drec.quick);drec=null;
  const flat=dtext.replace(/[^가-힣]/g,""),t=TURNS[turn];
- if(!flat){retryWith(err||"목소리를 알아듣지 못했습니다.");return}
+ if(!flat){vStop();retryWith(err||"목소리를 알아듣지 못했습니다.");return}
 const said_=han(flat);let best=null;
  t.ans.forEach((a,ai)=>{const miss=a.keys.filter(k=>{const kh=han(k);if(!kh.length)return false;if(flat.includes(kh.join("")))return false;return !(kh.length>=5&&common(kh,said_)>=kh.length*.8)});
   const model=han(a.t),c={ans:ai,miss,n:a.keys.length,same:common(model,said_),len:model.length,quick};
   c.v=(a.keys.length-miss.length)/a.keys.length*60+Math.min(1,c.same/c.len/.8)*30+(ai===pick[turn]?.001:0);if(!best||c.v>best.v)best=c});
- res[turn]=best;dstate="feedback";renderTalk();btn("잠깐만요...",true);$("dmsg").textContent="";
+ res[turn]=best;const ti=turn;vStop(u=>{clips[ti]=u;renderTalk()});dstate="feedback";renderTalk();btn("잠깐만요...",true);$("dmsg").textContent="";
  const next=()=>{if(dstate!=="feedback")return;if(turn<TURNS.length-1){turn++;ask()}else finishTalk()};
  if(res[turn].miss.length){$("dmsg").textContent="바른 대답을 들어 보세요.";speak(t.ans[res[turn].ans].t,()=>{dnext=setTimeout(next,600)})}
  else dnext=setTimeout(next,1200);
@@ -270,7 +314,7 @@ $("dgo").onclick=()=>{
  if(dstate==="listening"){said();return}
  if(dstate==="retry"){listenMe();return}
  if(dstate==="clear")step=step<2?step+1:0;
- if(dstate==="ready"||dstate==="clear"||dstate==="fail"){talkStop();$("dres").hidden=true;res=[];if(dstate!=="ready")newPick();turn=0;ask()}
+ if(dstate==="ready"||dstate==="clear"||dstate==="fail"){talkStop();$("dres").hidden=true;res=[];clips=[];if(dstate!=="ready")newPick();turn=0;ask()}
 };
 $("steps").onclick=e=>{const b=e.target.closest(".st");if(!b)return;const i=+b.dataset.i;if(!talkOpened(i)){$("dmsg").textContent=`🔒 ${i}모드에서 90점을 받거나 5번 도전하면 열립니다.`;return}step=i;talkReset()};
 function view(d){
@@ -285,6 +329,7 @@ function renderHome(){
  $("list").innerHTML=SETS.filter(s=>s.u==unit).map(s=>`<button class="it" data-id="${s.id}"><span>${s.n}. ${s.title.replace(/ \(.*\)$/,"")}<br><small>${s.area} · ${(s.title.match(/\((.*)\)$/)||["",""])[1]}</small></span><span>${setPts(s.id)}/12</span></button>`).join("");
 }
 function openSet(id){
+ $("myv").innerHTML="";
  CUR=SETS.find(s=>s.id===id);DATA=CUR;NATIVE=CUR.end;SY=[];DATA.sents.forEach((s,si)=>s.chunks.forEach((c,ci)=>{const o=han(c.t),p=han(c.p);o.forEach((ch,i)=>SY.push({o:ch,p:p[i]||ch,si,ci,t:c.at[i]}))}));
  TURNS=CUR.turns;state=store.sets[id]||(store.sets[id]=blank());mode=0;step=0;
  $("home").hidden=true;$("setView").hidden=false;$("ttl").textContent=CUR.title.replace(/ \(.*\)$/,"");$("sub").textContent=`${CUR.u}과 ${CUR.area} · ${(CUR.title.match(/\((.*)\)$/)||["",""])[1]}`;
@@ -292,9 +337,10 @@ function openSet(id){
 }
 $("list").onclick=e=>{const b=e.target.closest(".it");if(b)openSet(b.dataset.id)};
 $("u1").onclick=()=>{unit=1;renderHome()};$("u2").onclick=()=>{unit=2;renderHome()};
-$("back").onclick=()=>{if(busy)return;stopAll();talkStop();$("setView").hidden=true;$("home").hidden=false;$("ttl").textContent="읽기 게임 · 3단계 1·2과";$("sub").textContent="샘플 앱 · 점수 규칙은 임시 · 음성은 기기의 임시 음성";renderHome();window.scrollTo(0,0)};
+$("back").onclick=()=>{if(busy){busy=false;end(false);$("msg").textContent=""}stopAll();talkStop();$("setView").hidden=true;$("home").hidden=false;$("ttl").textContent="읽기 게임 · 3단계 1·2과";$("sub").textContent="샘플 앱 · 점수 규칙은 임시 · 음성은 기기의 임시 음성";renderHome();window.scrollTo(0,0)};
 $("openAll").onclick=()=>{store.open=true;save();if(CUR){renderTabs();renderTalk();$("msg").textContent="모두 열었습니다."}alert_()};
 const alert_=()=>{$("openAll").textContent="모두 열렸습니다"};
 $("wipe").onclick=()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()};
+$("slow").onclick=()=>{if(busy)return;stopAll();setRate(.75)};$("norm").onclick=()=>{if(busy)return;stopAll();setRate(1)};setRate(RATE);
 renderHome();
 </script></body></html>
