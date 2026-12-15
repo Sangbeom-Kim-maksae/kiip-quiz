@@ -208,7 +208,8 @@ try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.sets)store=s}catch(e){
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}};
 const passR=(st,i)=>st.best[i]>=90||!!(st.srv&&st.srv.r[i]);
 const passT=(st,i)=>st.talk.best[i]>=90||!!(st.srv&&st.srv.t[i]);
-const allOpen=()=>SID==="teacher"&&!!store.open; // 선생님 화면(?s=teacher)에서만 쓰는 "모두 열기"
+const TESTER=!SID||SID==="teacher"; // 선생님 버튼(?s=teacher)이나 주소로 바로 들어온 경우 = 시험용 (점수는 도장에 저장 안 됨)
+const allOpen=()=>TESTER&&!!store.open; // 시험용 화면에서만 쓰는 "모두 열기"
 const opened=i=>allOpen()||i==0||passR(state,i-1)||state.tries[i-1]>=5;
 const talkOpen=()=>allOpen()||passR(state,2)||state.tries[2]>=5;
 const talkOpened=i=>allOpen()||i==0||passT(state,i-1)||state.talk.tries[i-1]>=5;
@@ -524,7 +525,7 @@ function openSet(id){
 $("list").onclick=e=>{const b=e.target.closest(".it");if(b)openSet(b.dataset.id)};
 $("u1").onclick=()=>{unit=1;$("ulock").textContent="";renderHome()};$("u2").onclick=()=>{if(!unitOpen(2)){$("ulock").textContent=unitMsg(2);return}unit=2;$("ulock").textContent="";renderHome()};
 $("back").onclick=()=>{if(busy){busy=false;end(false);$("msg").textContent=""}stopAll();talkStop();$("setView").hidden=true;$("home").hidden=false;renderHome();window.scrollTo(0,0)};
-if(SID==="teacher")$("tRow").hidden=false;
+if(TESTER)$("tRow").hidden=false;
 const openLabel=()=>{$("openAll").textContent=store.open?"모두 열림 (다시 잠그기)":"모두 열기"};
 $("openAll").onclick=()=>{store.open=!store.open;save();openLabel();$("ulock").textContent="";renderHome();if(CUR){renderTabs();renderTalk()}};openLabel();
 $("wipe").onclick=()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()};
@@ -550,7 +551,7 @@ function meLine(){const e=$("me");if(!e)return;
  if(!ME){e.textContent="도장 점수를 불러오는 중…";return}
  if(ME.err){e.textContent="도장 점수를 불러오지 못했어요. 점수는 이 기기에 두었다가 다음에 보내요.";return}
  const q=Math.round(ME.quiz*10)/10,bs=Math.round((q+ME.read)*10)/10,b=BELTS.filter(x=>bs>=x[0]).pop(),belt=/^중급[12]$/.test(ME.cls)?`<span class="belt"><i style="background:${b[2]}"></i>${b[1]}</span> · `:"";
- e.innerHTML=`<b>${esc(ME.name)}</b>님 · ${belt}퀴즈 ${q} + <b class="gold">읽기 ${ME.read}</b> = ${bs}점`+((store.pend||[]).length?" · 보내는 중…":"")}
+ e.innerHTML=`${ME.name?`<b>${esc(ME.name)}</b>님 · `:""}${belt}퀴즈 ${q} + <b class="gold">읽기 ${ME.read}</b> = ${bs}점`+((store.pend||[]).length?" · 보내는 중…":"")}
 async function syncIn(){meLine();if(!ONLINE)return;
  try{const [stu,rows,qz]=await Promise.all([sb(`students?id=eq.${encodeURIComponent(SID)}&select=name,class_name`),sbAll(`attempts?student_id=eq.${encodeURIComponent(SID)}&game_type=eq.reading&select=unit_key,score`),sbAll(`attempts?student_id=eq.${encodeURIComponent(SID)}&game_type=eq.quiz&select=score`)]);
   ME={name:stu&&stu[0]?stu[0].name:"",cls:stu&&stu[0]?stu[0].class_name:"",quiz:qz.reduce((a,x)=>a+Number(x.score),0),read:0};
