@@ -425,7 +425,7 @@ function renderTalk(){
  $("chat").innerHTML=turn<0&&!all?'<div class="heard" style="margin:0 0 10px">버튼을 누르면 앱이 먼저 말해요. 듣고 대답하세요.</div>':(turn<0?'<div class="heard" style="margin:0 0 10px">대화를 먼저 모두 읽어 보세요. 그다음 버튼을 누르세요.</div>':"")+TURNS.slice(0,all?TURNS.length:turn+1).map((t,i)=>{
   const r=res[i],a=t.ans[r?r.ans:pick[i]];
   const me=r||step==0?markKeys(a.m):step==1?a.keys.map(k=>"<u>"+k+"</u>").join(" · "):"( 대답해 보세요 )";
-  const fb=!r?"":r.miss.length?`<small class="no">안 들린 말: ${r.miss.join(", ")}</small>`:'<small class="ok">✅ 잘했어요</small>';
+  const fb=!r?"":(r.miss.length?`<small class="no">안 들린 말: ${r.miss.join(", ")}</small>`:'<small class="ok">✅ 잘했어요</small>')+(!r.quick?'<small class="no">⏱ 5초 안에 대답을 시작해 보세요</small>':r.lr<.8?'<small class="no">⏱ 조금 더 길게 말해 보세요</small>':"");
   return `<div class="say"><b>가</b>${t.q}</div><div class="say me ${i==turn&&!r?"now":""}"><b>나</b>${me}${fb}${r&&clips[i]?`<br><button class="b mine" data-i="${i}">🔊 내 대답 듣기</button>`:""}</div>`}).join("");
  if(turn>=0){const e=$("chat").querySelectorAll(".say.me")[turn];if(e)e.scrollIntoView({block:"nearest"})}
 }
@@ -440,7 +440,7 @@ function listenMe(){
  hush();dstate="listening";dtext="";vStart();let err="";const t0=performance.now();let started=0;
  const r=new SR();drec=r;r.lang="ko-KR";r.continuous=true;r.interimResults=true;
  r.onspeechstart=()=>{if(!started)started=performance.now()};
- r.onresult=e=>{if(!started)started=performance.now();r.quick=started-t0<=5000;const a=[];for(const x of e.results){const t=x[0].transcript.trim();if(a.length&&t.startsWith(a[a.length-1]))a[a.length-1]=t;else a.push(t)}
+ r.onresult=e=>{if(!started)started=performance.now();r.quick=started-t0<=5000;r.st=started;r.last=performance.now();const a=[];for(const x of e.results){const t=x[0].transcript.trim();if(a.length&&t.startsWith(a[a.length-1]))a[a.length-1]=t;else a.push(t)}
   dtext=a.join(" ");clearTimeout(didle);didle=setTimeout(said,5000)};
  r.onerror=e=>{if(e.error=="not-allowed"||e.error=="service-not-allowed")err="마이크 사용을 허용해 주세요.";else if(e.error=="network")err="인터넷 연결을 확인해 주세요."};
  r.onend=()=>{if(drec===r)judge(err)};
@@ -451,21 +451,23 @@ function listenMe(){
 function said(){clearTimeout(didle);const r=drec;if(!r)return;try{r.stop()}catch(e){}didle=setTimeout(()=>{if(drec===r)judge()},2000)}
 function common(a,b){const d=new Array(b.length+1).fill(0);for(const x of a){let p=0;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=x==b[j-1]?p+1:Math.max(d[j],d[j-1]);p=t}}return d[b.length]}
 function judge(err){
- clearTimeout(didle);const quick=!!(drec&&drec.quick);drec=null;
+ clearTimeout(didle);const quick=!!(drec&&drec.quick),dur=drec&&drec.st?((drec.last||drec.st)-drec.st)/1000:0;drec=null;
  const flat=dtext.replace(/[^가-힣]/g,""),t=TURNS[turn];
  if(!flat){vStop();retryWith(err||"목소리를 알아듣지 못했어요.");return}
 const said_=han(flat);let best=null;
  t.ans.forEach((a,ai)=>{const miss=a.keys.filter(k=>{const kh=han(k);if(!kh.length)return false;if(flat.includes(kh.join("")))return false;return !(kh.length>=5&&common(kh,said_)>=kh.length*.8)});
   const model=han(a.t),c={ans:ai,miss,n:a.keys.length,same:common(model,said_),len:model.length,quick};
   c.v=(a.keys.length-miss.length)/a.keys.length*60+Math.min(1,c.same/c.len/.8)*30+(ai===pick[turn]?.001:0);if(!best||c.v>best.v)best=c});
+ /* 바로 대답하기: 5초 안에 시작하고, 예시 대답을 천천히 말하는 시간(그 단계 천천히 속도)만큼 말하면 만점. 짧으면 그만큼 적게 */
+ best.dur=dur;best.exp=han(t.ans[best.ans].t).length/cps(true);best.lr=quick?Math.min(1,dur/best.exp):0;
  res[turn]=best;const ti=turn;vStop(u=>{clips[ti]=u;renderTalk()});dstate="feedback";renderTalk();btn("잠깐만요...",true);$("dmsg").textContent="";
  const next=()=>{if(dstate!=="feedback")return;if(turn<TURNS.length-1){turn++;ask()}else finishTalk()};
  if(res[turn].miss.length){$("dmsg").textContent="바른 대답을 들어 보세요.";speak(t.ans[res[turn].ans].t,()=>{dnext=setTimeout(next,600)})}
  else dnext=setTimeout(next,1200);
 }
 function finishTalk(){
- const sum=k=>res.reduce((a,r)=>a+r[k],0),keys=sum("n"),got=keys-res.reduce((a,r)=>a+r.miss.length,0),rate=sum("same")/sum("len"),quick=res.filter(r=>r.quick).length;
- const a=got/keys*60,b=Math.min(1,rate/.8)*30,c=quick/TURNS.length*10,score=Math.round(a+b+c);
+ const sum=k=>res.reduce((a,r)=>a+r[k],0),keys=sum("n"),got=keys-res.reduce((a,r)=>a+r.miss.length,0),rate=sum("same")/sum("len"),quick=res.filter(r=>r.quick).length,lr=res.reduce((a,r)=>a+(r.lr||0),0)/TURNS.length;
+ const a=got/keys*60,b=Math.min(1,rate/.8)*30,c=lr*10,score=Math.round(a+b+c);
  const T=state.talk,prev=T.tries[step]?T.prev[step]:null,best=T.best[step],was=step<2&&talkOpened(step+1),wasP=passT(state,step);
  T.tries[step]++;T.prev[step]=score;T.best[step]=Math.max(best,score);save();
  if(score>=90&&!wasP)earn(CUR.id,"t"+step,step+1);
@@ -480,7 +482,7 @@ function finishTalk(){
  <p class="why-h">왜 ${score}점인가요?</p><table class="why">
  <tr><td><b>핵심 표현</b><br>${keys}개 중 ${got}개를 말했습니다.${miss.length?" 안 들린 말: "+miss.join(", "):""}</td><td>${f(a)} / 60</td></tr>
  <tr><td><b>문장 완성</b><br>예시 대답과 ${Math.round(rate*100)}% 같습니다. 80% 이상이면 만점입니다.</td><td>${f(b)} / 30</td></tr>
- <tr><td><b>바로 대답하기</b><br>${TURNS.length}번 중 ${quick}번을 5초 안에 시작했습니다.</td><td>${f(c)} / 10</td></tr></table>`;
+ <tr><td><b>바로 대답하기</b><br>${TURNS.length}번 중 ${quick}번을 5초 안에 시작했습니다. 5초 안에 시작해서 예시 대답을 말하는 시간(1초에 ${f(cps(true))}자 기준)만큼 말하면 만점이고, 짧게 말하면 그만큼 적어집니다. (평균 ${Math.round(lr*100)}%)</td><td>${f(c)} / 10</td></tr></table>`;
  renderTalk();total();$("dres").scrollIntoView({behavior:"smooth",block:"start"});
 }
 $("dgo").onclick=()=>{
