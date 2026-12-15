@@ -20,7 +20,11 @@ main{max-width:480px;min-height:100vh;margin:0 auto;background:var(--bg)}
 /* 목록 */
 .unit{display:flex;gap:8px;margin:4px 0 10px}
 .unit button{flex:1;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:12px;font-size:16px;font-weight:700;color:var(--dim)}
+.unit button small{display:block;font-size:12px;font-weight:500;opacity:.85}
 .unit button.on{background:var(--gold);border-color:var(--gold);color:#1a1406}
+.me{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px 14px;font-size:14px;color:var(--dim);margin:0 0 12px;line-height:1.7}
+.me b{color:var(--text)}.me b.gold{color:var(--gold)}
+.belt{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:var(--text)}.belt i{width:20px;height:8px;border-radius:2px;display:inline-block;border:1px solid rgba(255,255,255,.3)}
 .total{font-size:14px;color:var(--dim);margin:0 2px 12px}
 .it{width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;margin-bottom:10px}
 .it .no{width:42px;height:42px;border-radius:50%;background:var(--card-hi);display:flex;align-items:center;justify-content:center;font-weight:900;flex:none}
@@ -134,10 +138,12 @@ td:last-child{text-align:right;white-space:nowrap;padding-left:10px;color:var(--
 <section id="home">
  <div class="top"><a class="back" href="index.html" id="dojo">←</a><h1>읽기 게임 · 3단계</h1></div>
  <div class="pad">
+  <div class="me" id="me"></div>
   <div class="unit"><button class="on" id="u1">1과 대인 관계</button><button id="u2">2과 성격</button></div>
+  <div class="hmsg" id="ulock"></div>
   <div class="total" id="all"></div>
   <div id="list"></div>
-  <div class="teacher"><button id="openAll">선생님 시험용: 모두 열기</button> · <button id="wipe">기록 지우기</button></div>
+  <div class="teacher" id="tRow" hidden>선생님 시험용: <button id="openAll">모두 열기</button> · <button id="wipe">이 기기 기록 지우기</button></div>
  </div>
 </section>
 
@@ -200,24 +206,35 @@ const blank=()=>({best:[0,0,0],tries:[0,0,0],delta:[null,null,null],prev:[null,n
 const SID=(new URLSearchParams(location.search).get("s")||"").replace(/[^\w-]/g,"");const KEY="read_sample_v2"+(SID?"_"+SID:"");let store={open:false,sets:{}},state=blank(),mode=0;
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.sets)store=s}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}};
-const cleared=(o,i)=>o.best[i]>=90||o.tries[i]>=5;
-const opened=i=>store.open||i==0||cleared(state,i-1);
-const talkOpen=()=>store.open||cleared(state,2);
-const talkOpened=i=>store.open||i==0||cleared(state.talk,i-1);
+const passR=(st,i)=>st.best[i]>=90||!!(st.srv&&st.srv.r[i]);
+const passT=(st,i)=>st.talk.best[i]>=90||!!(st.srv&&st.srv.t[i]);
+const allOpen=()=>SID==="teacher"&&!!store.open; // 선생님 화면(?s=teacher)에서만 쓰는 "모두 열기"
+const opened=i=>allOpen()||i==0||passR(state,i-1)||state.tries[i-1]>=5;
+const talkOpen=()=>allOpen()||passR(state,2)||state.tries[2]>=5;
+const talkOpened=i=>allOpen()||i==0||passT(state,i-1)||state.talk.tries[i-1]>=5;
 const stars=n=>n>=100?"⭐⭐⭐":n>=95?"⭐⭐":n>=90?"⭐":"";
-const pts=a=>[1,2,3].reduce((t,v,i)=>t+(a[i]>=90?v:0),0);
-const setPts=id=>{const s=store.sets[id];return s?pts(s.best)+pts(s.talk.best):0};
+const ptsR=st=>[1,2,3].reduce((t,v,i)=>t+(passR(st,i)?v:0),0);
+const ptsT=st=>[1,2,3].reduce((t,v,i)=>t+(passT(st,i)?v:0),0);
+const setPts=id=>{const s=store.sets[id];return s?ptsR(s)+ptsT(s):0};
+/* 과 잠금: 앞 과 지문 가운데 6개 이상에서 ①을 통과(90점 또는 5번 도전)하면 다음 과가 열림 */
+const UNIT_NEED=6;
+const didSet=s=>{const st=store.sets[s.id];return !!st&&(passR(st,0)||st.tries[0]>=5)};
+const unitDone=u=>SETS.filter(s=>s.u==u&&didSet(s)).length;
+const unitOpen=u=>allOpen()||u<=1||unitDone(u-1)>=UNIT_NEED;
+const unitMsg=u=>`🔒 ${u-1}과 지문 ${UNIT_NEED}개에서 ①을 통과하면 ${u}과가 열려요. (지금 ${unitDone(u-1)}/${UNIT_NEED})`;
+/* 노란 테두리: 마지막으로 한 단계부터 아직 통과 못 한 첫 단계 (3 = 대화 연습, -1 = 없음) */
+function nowStep(){const ok=i=>i<3?opened(i)&&!passR(state,i):talkOpen()&&ptsT(state)<6;const lm=state.lm==null?0:state.lm;for(let i=lm;i<4;i++)if(ok(i))return i;return -1}
 const lockMsg=i=>`🔒 ${MODES[i-1].n}에서 90점을 받거나 5번 도전하면 열려요. (지금 ${state.tries[i-1]}번)`;
-function total(){const r=pts(state.best),d=pts(state.talk.best);$("total").textContent=`이 지문 ${r+d} / 12점 (읽기 ${r} · 대화 ${d})`;
- const o=talkOpen(),allR=[0,1,2].every(i=>state.best[i]>=90);
- $("segD").classList.toggle("lock",!o);$("segD").classList.toggle("now",o&&allR&&d<6);
+function total(){const r=ptsR(state),d=ptsT(state);$("total").textContent=`이 지문 ${r+d} / 12점 (읽기 ${r} · 대화 ${d})`;
+ const o=talkOpen();
+ $("segD").classList.toggle("lock",!o);$("segD").classList.toggle("now",o&&nowStep()===3);
  $("segDs").textContent=o?"질문을 듣고 대답해요":"③에서 90점을 받으면 열려요";
  $("segDr").innerHTML=o?(d?`${d} / 6점`:"도전!")+"<br>최대 6점":"🔒<br>6점"}
 const record=(prev,now,best)=>prev===null?"첫 기록입니다!":(now>best?"🏆 내 최고 기록! ":"")+(now>prev?`지난번보다 +${now-prev}점`:now<prev?`지난번보다 ${now-prev}점`:"지난번과 같습니다");
 function renderTabs(){
- const now=[0,1,2].find(i=>opened(i)&&state.best[i]<90);
+ const now=nowStep();
  $("tabs").innerHTML=MODES.map((m,i)=>{const o=opened(i),b=state.best[i];
-  return `<button class="step tab ${i===now?"now":""} ${o?"":"lock"}" data-i="${i}"><span class="ic">${m.ic}</span><span><div class="t">${m.n}</div><div class="s">${o?m.d:MODES[i-1].n.slice(0,1)+"에서 90점을 받으면 열려요"}</div></span><span class="r">${o?(b?(stars(b)||"최고")+"<br>"+b+"점":"도전!"):"🔒"}<br>${m.pt}점</span></button>`}).join("");
+  return `<button class="step tab ${i===now?"now":""} ${o?"":"lock"}" data-i="${i}"><span class="ic">${m.ic}</span><span><div class="t">${m.n}</div><div class="s">${o?m.d:MODES[i-1].n.slice(0,1)+"에서 90점을 받으면 열려요"}</div></span><span class="r">${o?(b?(stars(b)||"최고")+"<br>"+b+"점":passR(state,i)?"✓ 통과":"도전!"):"🔒"}<br>${m.pt}점</span></button>`}).join("");
  $("prog").innerHTML=MODES.map((m,i)=>`<i class="${i===mode?"cur":state.best[i]>=90?"on":""}"></i>`).join("");
  $("rTtl").textContent=MODES[mode].n;
  total();
@@ -233,7 +250,7 @@ function renderText(){
 }
 function screen(n){$("hub").hidden=n!=="hub";$("readView").hidden=n!=="read";$("dlgView").hidden=n!=="talk";window.scrollTo(0,0)}
 $("tabs").onclick=e=>{const b=e.target.closest(".tab");if(!b||busy)return;const i=+b.dataset.i;if(!opened(i)){$("hmsg").textContent=lockMsg(i);return}
- mode=i;stopAll();$("hmsg").textContent="";$("msg").textContent="";$("unlock").textContent="";$("result").hidden=true;$("readView").classList.remove("res");renderTabs();renderText();screen("read")};
+ mode=i;state.lm=i;save();stopAll();$("hmsg").textContent="";$("msg").textContent="";$("unlock").textContent="";$("result").hidden=true;$("readView").classList.remove("res");renderTabs();renderText();screen("read")};
 
 // 색 안내
 let raf=0;
@@ -307,10 +324,11 @@ function explain(m){
 }
 function show(text,secs){
  if(!han(text).length){$("msg").textContent="목소리를 알아듣지 못했어요. 마이크를 확인하고 다시 읽어 보세요.";return}
- const r=grade(text,secs),was=[opened(mode+1),talkOpen()];
+ const r=grade(text,secs),was=[opened(mode+1),talkOpen()],wasP=passR(state,mode);
  state.prev[mode]=state.tries[mode]?grade(state.last[mode].text,state.last[mode].secs,mode).score:null;state.delta[mode]=state.best[mode];
  state.tries[mode]++;state.best[mode]=Math.max(state.best[mode],r.score);
  (state.last=state.last||[])[mode]={text,secs};save();
+ if(r.score>=90&&!wasP)earn(CUR.id,"r"+mode,MODES[mode].pt);
  $("msg").textContent="";$("unlock").textContent="";
  if(mode<2&&!was[0]&&opened(mode+1))$("unlock").textContent=`🔓 다음 단계가 열렸어요: ${MODES[mode+1].n}`;
  if(mode==2&&!was[1]&&talkOpen())$("unlock").textContent="🔓 ④ 대화 연습이 열렸어요!";
@@ -448,8 +466,9 @@ const said_=han(flat);let best=null;
 function finishTalk(){
  const sum=k=>res.reduce((a,r)=>a+r[k],0),keys=sum("n"),got=keys-res.reduce((a,r)=>a+r.miss.length,0),rate=sum("same")/sum("len"),quick=res.filter(r=>r.quick).length;
  const a=got/keys*60,b=Math.min(1,rate/.8)*30,c=quick/TURNS.length*10,score=Math.round(a+b+c);
- const T=state.talk,prev=T.tries[step]?T.prev[step]:null,best=T.best[step],was=step<2&&talkOpened(step+1);
+ const T=state.talk,prev=T.tries[step]?T.prev[step]:null,best=T.best[step],was=step<2&&talkOpened(step+1),wasP=passT(state,step);
  T.tries[step]++;T.prev[step]=score;T.best[step]=Math.max(best,score);save();
+ if(score>=90&&!wasP)earn(CUR.id,"t"+step,step+1);
  const nowOpen=step<2&&talkOpened(step+1),miss=res.flatMap(r=>r.miss),f=x=>String(Math.round(x*10)/10);
  dstate=step<2&&(score>=90||(!was&&nowOpen))?"clear":"fail";
  $("dmsg").textContent=!was&&nowOpen?`🔓 다음 단계가 열렸어요: ${STEPS[step+1].join(" ")}`:"";
@@ -474,6 +493,7 @@ $("steps").onclick=e=>{const b=e.target.closest(".st");if(!b)return;const i=+b.d
 function view(d){
  if(busy)return;
  if(d&&!talkOpen()){$("hmsg").textContent="🔒 ③ 지문만 읽기에서 90점을 받거나 5번 도전하면 열려요.";return}
+ if(d){state.lm=3;save()}
  stopAll();talkReset();$("hmsg").textContent="";if(!d)renderTabs();screen(d?"talk":"hub")}
 $("segD").onclick=()=>view(true);
 document.querySelectorAll("[data-hub]").forEach(b=>b.onclick=()=>{if(busy){busy=false;end(false)}$("msg").textContent="";soloStop(true);document.querySelectorAll(".soloOut").forEach(e=>e.innerHTML="");stopAll();talkReset();$("hmsg").textContent="";renderTabs();screen("hub")});
@@ -482,10 +502,11 @@ const openS=on=>{$("sheet").classList.toggle("on",on);$("dim").hidden=!on};
 document.querySelectorAll("[data-gear]").forEach(b=>b.onclick=()=>{if(!busy)openS(true)});
 $("dim").onclick=$("closeS").onclick=()=>openS(false);
 function renderHome(){
+ if(!unitOpen(unit))unit=1;
  const sum=u=>SETS.filter(s=>s.u==u).reduce((a,s)=>a+setPts(s.id),0);
  $("all").textContent=`내 점수 ${sum(1)+sum(2)} / 288점 (1과 ${sum(1)} · 2과 ${sum(2)})`;
- $("u1").classList.toggle("on",unit==1);$("u2").classList.toggle("on",unit==2);
- $("list").innerHTML=SETS.filter(s=>s.u==unit).map(s=>{const st=store.sets[s.id],dn=st?[st.best[0],st.best[1],st.best[2],st.talk.best[2]].map(x=>x>=90):[0,0,0,0],p=setPts(s.id);
+ meLine();$("u1").classList.toggle("on",unit==1);$("u2").classList.toggle("on",unit==2);$("u2").innerHTML=unitOpen(2)?"2과 성격":`🔒 2과 성격<small>1과 ${unitDone(1)}/${UNIT_NEED}</small>`;
+ $("list").innerHTML=SETS.filter(s=>s.u==unit).map(s=>{const st=store.sets[s.id],dn=st?[passR(st,0),passR(st,1),passR(st,2),passT(st,2)]:[0,0,0,0],p=setPts(s.id);
   return `<button class="it ${p>=12?"done":""}" data-id="${s.id}"><span class="no">${s.n}</span><span><div class="t">${s.title.replace(/ \(.*\)$/,"")}</div><div class="s">${s.area} · ${(s.title.match(/\((.*)\)$/)||["",""])[1]}</div></span><span class="r"><span class="dots">${dn.map(x=>`<i class="${x?"on":""}"></i>`).join("")}</span>${p} / 12</span></button>`}).join("");
 }
 function openSet(id){
@@ -499,11 +520,42 @@ function openSet(id){
  talkReset();renderTabs();renderText();screen("hub");
 }
 $("list").onclick=e=>{const b=e.target.closest(".it");if(b)openSet(b.dataset.id)};
-$("u1").onclick=()=>{unit=1;renderHome()};$("u2").onclick=()=>{unit=2;renderHome()};
+$("u1").onclick=()=>{unit=1;$("ulock").textContent="";renderHome()};$("u2").onclick=()=>{if(!unitOpen(2)){$("ulock").textContent=unitMsg(2);return}unit=2;$("ulock").textContent="";renderHome()};
 $("back").onclick=()=>{if(busy){busy=false;end(false);$("msg").textContent=""}stopAll();talkStop();$("setView").hidden=true;$("home").hidden=false;renderHome();window.scrollTo(0,0)};
-$("openAll").onclick=()=>{store.open=true;save();if(CUR){renderTabs();renderTalk()}alert_()};
-const alert_=()=>{$("openAll").textContent="모두 열렸습니다"};
+if(SID==="teacher")$("tRow").hidden=false;
+const openLabel=()=>{$("openAll").textContent=store.open?"모두 열림 (다시 잠그기)":"모두 열기"};
+$("openAll").onclick=()=>{store.open=!store.open;save();openLabel();$("ulock").textContent="";renderHome();if(CUR){renderTabs();renderTalk()}};openLabel();
 $("wipe").onclick=()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()};
 $("slow").onclick=()=>{if(busy)return;stopAll();setRate(.75)};$("norm").onclick=()=>{if(busy)return;stopAll();setRate(1)};setRate(RATE);
-renderHome();
+
+// ===== 도장 연결: 도장에서 로그인하고 들어온 학생(?s=학생번호)의 읽기 점수를 도장 점수 기록(attempts)에 저장 =====
+// 단계를 처음 통과(90점)할 때만 그 단계 점수(1·2·3점)를 한 번 저장. 띠는 도장과 같이 퀴즈 + 읽기 합계로 정함
+const SUPABASE_URL="https://ygrdrahwjqfvfzgwxijq.supabase.co",SUPABASE_KEY="sb_publishable_1EPYP7prxw0Md52_CLOVZw_u70RjkCf";
+const ONLINE=!!SID&&SID!=="teacher";
+async function sb(path,opts={}){const res=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{method:opts.method||"GET",cache:"no-store",headers:{"apikey":SUPABASE_KEY,"Authorization":"Bearer "+SUPABASE_KEY,"Content-Type":"application/json",...(opts.headers||{})},body:opts.body?JSON.stringify(opts.body):undefined});
+ if(!res.ok)throw new Error("Supabase "+res.status);const tx=await res.text();return tx?JSON.parse(tx):null}
+async function sbAll(path){let all=[],o=0;while(true){const r=await sb(path,{headers:{"Range-Unit":"items","Range":`${o}-${o+999}`}});if(!r||!r.length)break;all=all.concat(r);if(r.length<1000)break;o+=1000}return all}
+const BELTS=[[0,"흰띠","#F5F5F0"],[100,"노란띠","#F2C744"],[500,"초록띠","#3FAE68"],[1500,"파란띠","#3E72E0"],[3000,"빨간띠","#E1524C"],[5000,"검은띠","#222"]];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const SRV=new Set();let ME=null,flushing=false;
+function earn(id,k,p){if(!ONLINE)return;const u=`read:${id}:${k}`;if(SRV.has(u))return;store.pend=store.pend||[];if(!store.pend.some(x=>x.u===u))store.pend.push({u,p});save();flush()}
+async function flush(){if(!ONLINE||flushing||!ME||ME.err||!(store.pend||[]).length)return;flushing=true;
+ try{while(store.pend.length){const x=store.pend[0];if(!SRV.has(x.u)){await sb("attempts",{method:"POST",headers:{"Prefer":"return=minimal"},body:{student_id:SID,game_type:"reading",unit_key:x.u,score:x.p,total:x.p}});SRV.add(x.u);ME.read+=x.p}store.pend.shift();save()}}catch(e){}
+ flushing=false;meLine()}
+function meLine(){const e=$("me");if(!e)return;
+ if(SID==="teacher"){e.textContent="선생님 시험용 화면이에요. 점수는 도장에 저장되지 않아요.";return}
+ if(!ONLINE){e.textContent="도장에 로그인하고 들어오면 읽기 점수가 도장 순위표에 들어가요.";return}
+ if(!ME){e.textContent="도장 점수를 불러오는 중…";return}
+ if(ME.err){e.textContent="도장 점수를 불러오지 못했어요. 점수는 이 기기에 두었다가 다음에 보내요.";return}
+ const q=Math.round(ME.quiz*10)/10,bs=Math.round((q+ME.read)*10)/10,b=BELTS.filter(x=>bs>=x[0]).pop(),belt=/^중급[12]$/.test(ME.cls)?`<span class="belt"><i style="background:${b[2]}"></i>${b[1]}</span> · `:"";
+ e.innerHTML=`<b>${esc(ME.name)}</b>님 · ${belt}퀴즈 ${q} + <b class="gold">읽기 ${ME.read}</b> = ${bs}점`+((store.pend||[]).length?" · 보내는 중…":"")}
+async function syncIn(){meLine();if(!ONLINE)return;
+ try{const [stu,rows,qz]=await Promise.all([sb(`students?id=eq.${encodeURIComponent(SID)}&select=name,class_name`),sbAll(`attempts?student_id=eq.${encodeURIComponent(SID)}&game_type=eq.reading&select=unit_key,score`),sbAll(`attempts?student_id=eq.${encodeURIComponent(SID)}&game_type=eq.quiz&select=score`)]);
+  ME={name:stu&&stu[0]?stu[0].name:"",cls:stu&&stu[0]?stu[0].class_name:"",quiz:qz.reduce((a,x)=>a+Number(x.score),0),read:0};
+  rows.forEach(x=>{const m=/^read:([^:]+):([rt])([0-2])$/.exec(x.unit_key||"");if(!m||SRV.has(x.unit_key))return;SRV.add(x.unit_key);ME.read+=Number(x.score);const st=store.sets[m[1]]||(store.sets[m[1]]=blank());st.srv=st.srv||{r:[0,0,0],t:[0,0,0]};st.srv[m[2]][+m[3]]=1});
+  // 이 기기에서 이미 통과했지만 아직 도장에 없는 점수도 보냄
+  SETS.forEach(s=>{const st=store.sets[s.id];if(!st)return;[0,1,2].forEach(i=>{if(st.best[i]>=90)earn(s.id,"r"+i,i+1);if(st.talk.best[i]>=90)earn(s.id,"t"+i,i+1)})});
+  save()}catch(e){ME={err:1}}
+ renderHome();if(CUR)renderTabs();flush()}
+renderHome();syncIn();
 </script></body></html>
