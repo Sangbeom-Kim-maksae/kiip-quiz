@@ -405,8 +405,6 @@
    ============================================================ */
 const SUPABASE_URL = "https://ygrdrahwjqfvfzgwxijq.supabase.co";
 const SUPABASE_KEY = "sb_publishable_1EPYP7prxw0Md52_CLOVZw_u70RjkCf";
-const TEACHER_SETUP_CODE_DEFAULT = "jrem2026"; // Supabase에 설정값이 없을 때만 쓰이는 기본값
-const SETTINGS_KEY = "teacher_setup_code";
 /* 반(class) 목록 — value는 DB에 저장되는 실제 값(기존 학생 데이터와 호환을 위해 유지),
    label은 화면에 보여지는 이름. 콘텐츠가 준비되는 대로 아래 주석을 해제해서 추가하면 됨. */
 const CLASS_OPTIONS = [
@@ -419,7 +417,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-16-94";
+const APP_VERSION = "2026-12-16-95";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -759,6 +757,12 @@ async function sb(path, opts = {}) {
   if ((opts.method === "POST" || opts.method === "PATCH" || opts.method === "DELETE") && !headers["Prefer"]) {
     headers["Prefer"] = "return=representation";
   }
+  // 학생·선생님 표에 쓸 때는 돌려받는 열을 id 로 제한 (전화번호·암호값 열은 앱이 읽을 수 없으므로)
+  if ((opts.method === "POST" || opts.method === "PATCH" || opts.method === "DELETE")
+      && /^(students|teachers)(\?|$)/.test(path) && !/[?&]select=/.test(path)
+      && String(headers["Prefer"] || "").indexOf("return=minimal") < 0) {
+    path += (path.indexOf("?") >= 0 ? "&" : "?") + "select=id";
+  }
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     method: opts.method || "GET",
     headers,
@@ -771,6 +775,11 @@ async function sb(path, opts = {}) {
   }
   const text = await res.text();   // return=minimal 저장은 내용 없이 201/200으로 와요
   return text ? JSON.parse(text) : null;
+}
+
+/* 서버 함수 호출 (로그인·가입·선생님 화면 등) */
+async function rpc(fn, args) {
+  return await sb(`rpc/${fn}`, { method: "POST", body: args || {}, headers: { "Prefer": "return=representation" } });
 }
 
 async function hashPassword(pw) {
@@ -812,7 +821,8 @@ const state = {
   oral: null,              // { belt, set, idx, results, recording, transcript, lastScore }
   leaderboard: { tab: "combined", year: null, semester: null },
   superAdmin: { tab: "students", loading: false, loaded: false, students: [], teachers: [], quizSummary: {} },
-  teacherSetupCode: TEACHER_SETUP_CODE_DEFAULT,
+  studentToken: null,    // 학생 로그인 확인표 (서버가 준 값)
+  teacherToken: null,    // 선생님 로그인 확인표
   loading: false,
   error: ""
 };
@@ -829,9 +839,10 @@ function setState(patch) {
 
 /* Persist a lightweight session for THIS TAB ONLY (sessionStorage) —
    페이지/탭을 닫으면 자동으로 사라져서 재접속 시 로그아웃 상태가 되도록 함 */
-function saveSession(studentId) { try { sessionStorage.setItem("kiip_student_id", studentId); } catch (e) {} }
-function clearSession() { try { sessionStorage.removeItem("kiip_student_id"); } catch (e) {} }
+function saveSession(studentId) { try { sessionStorage.setItem("kiip_student_id", studentId); if (state.studentToken) sessionStorage.setItem("kiip_student_token", state.studentToken); } catch (e) {} }
+function clearSession() { state.studentToken = null; try { sessionStorage.removeItem("kiip_student_id"); sessionStorage.removeItem("kiip_student_token"); } catch (e) {} }
 function getSavedSession() { try { return sessionStorage.getItem("kiip_student_id"); } catch (e) { return null; } }
+function getSavedToken() { try { return sessionStorage.getItem("kiip_student_token"); } catch (e) { return null; } }
 
 /* ============================================================
    초기화
@@ -855,21 +866,17 @@ async function init() {
     if (adminRows && adminRows[0]) state.firstTeacherId = adminRows[0].id;
   } catch (e) { /* is_admin 컬럼이 없으면 아무도 관리자 화면을 못 봄 (안전한 기본값) */ }
 
-  try {
-    const rows = await sb(`app_settings?key=eq.${SETTINGS_KEY}&select=value`);
-    if (rows && rows[0] && rows[0].value) state.teacherSetupCode = rows[0].value;
-  } catch (e) { /* app_settings 테이블이 없으면 기본값 사용 */ }
-
-  const savedId = getSavedSession();
-  if (savedId) {
+  const savedId = getSavedSession(), savedToken = getSavedToken();
+  if (savedId && savedToken) {
     try {
-      const rows = await sb(`students?id=eq.${savedId}&select=*`);
-      if (rows && rows[0]) {
-        state.student = rows[0];
-        state.view = rows[0].status === "approved" ? "s_home" : "s_pending";
-      }
+      const r = await rpc("student_get", { p_token: savedToken, p_id: savedId });
+      if (r && r.ok && r.student) {
+        state.studentToken = savedToken;
+        state.student = r.student;
+        state.view = r.student.status === "approved" ? "s_home" : "s_pending";
+      } else { clearSession(); }
     } catch (e) { /* 세션 무효 */ }
-  }
+  } else if (savedId) { clearSession(); }
   render();
 }
 
@@ -1834,7 +1841,9 @@ function admEl(id) { return document.getElementById(id); }
 
 async function loadAdminStudents() {
   try {
-    const rows = await sb(`students?teacher_id=eq.${state.teacher.id}&select=*&order=requested_at.desc`);
+    const r = await rpc("teacher_students", { p_token: state.teacherToken });
+    if (!r || !r.ok) throw new Error("선생님 로그인이 만료되었어요. 다시 로그인해 주세요.");
+    const rows = r.students;
     const body = admEl("admin-body");
     if (!body) return;
     ADM.rows = rows || [];
@@ -2132,12 +2141,10 @@ async function admDelete(id, name) {
 async function loadSuperAdmin() {
   state.superAdmin.loading = true;
   try {
-    const [students, teachers] = await Promise.all([
-      sb("students?select=*,teachers(name)&order=requested_at.desc"),
-      sb("teachers?select=id,name,created_at,status,is_admin&order=created_at.asc")
-    ]);
-    state.superAdmin.students = students || [];
-    state.superAdmin.teachers = teachers || [];
+    const ov = await rpc("admin_overview", { p_token: state.teacherToken });
+    if (!ov || !ov.ok) throw new Error("관리자 권한을 확인하지 못했어요. 다시 로그인해 주세요.");
+    state.superAdmin.students = ov.students || [];
+    state.superAdmin.teachers = ov.teachers || [];
     try { state.superAdmin.quizSummary = await loadQuizSummary(state.superAdmin.students.map(s => s.id)); }
     catch (e) { state.superAdmin.quizSummary = {}; /* 요약 실패해도 학생/교사 목록은 보여줌 */ }
     state.superAdmin.loaded = true;
@@ -3692,11 +3699,13 @@ function profileEditKeepMotto() {
 
 /* 같은 사람의 모든 단계 계정에 프로필을 함께 저장 */
 async function saveProfileFor(st, patch) {
-  if (st.password_hash) {
-    await sb(`students?name=eq.${encodeURIComponent(st.name)}&password_hash=eq.${encodeURIComponent(st.password_hash)}`, { method: "PATCH", body: patch, headers: { "Prefer": "return=minimal" } });
-  } else {
-    await sb(`students?id=eq.${st.id}`, { method: "PATCH", body: patch, headers: { "Prefer": "return=minimal" } });
+  if (state.teacher && state.teacherToken && (!state.student || state.student.id !== st.id)) {
+    const r = await rpc("teacher_save_profile", { p_token: state.teacherToken, p_id: String(st.id), p_patch: patch });
+    if (!r || !r.ok) throw new Error("저장하지 못했어요 (" + ((r && r.error) || "권한 없음") + ")");
+    return;
   }
+  const r = await rpc("student_save_profile", { p_token: state.studentToken, p_patch: patch });
+  if (!r || !r.ok) throw new Error("저장하지 못했어요 (" + ((r && r.error) || "로그인이 만료됨") + ")");
 }
 
 async function onProfileSave() {
@@ -3761,9 +3770,9 @@ function canManageStudent(st) {
 async function openManage(id) {
   setState({ view: "t_manage", manage: { loading: true } });
   try {
-    const rows = await sb(`students?id=eq.${encodeURIComponent(id)}&select=*`);
-    const st = rows && rows[0];
-    if (!canManageStudent(st)) { alert("이 학생을 관리할 권한이 없어요."); setState({ view: "t_admin", manage: null }); return; }
+    const rr = await rpc("teacher_student_get", { p_token: state.teacherToken, p_id: String(id) });
+    const st = rr && rr.ok ? rr.student : null;
+    if (!st || !canManageStudent(st)) { alert("이 학생을 관리할 권한이 없어요."); setState({ view: "t_admin", manage: null }); return; }
     const levelKey = CLASS_LEVEL_KEY[st.class_name];
     let prog = null;
     if (b5IsStudent(st)) { await b5LoadExtra(); prog = await b5LoadProgress(st.id); }
@@ -4026,7 +4035,7 @@ function bindEvents() {
         case "go-oral-pick": setState({ view: "oral_pick" }); break;
         case "go-leaderboard": setState({ view: "leaderboard" }); break;
         case "logout-student": clearSession(); setState({ student: null, view: "landing" }); break;
-        case "logout-teacher": state.superAdmin.loaded = false; state.superAdmin.students = []; state.superAdmin.teachers = []; setState({ teacher: null, view: "landing" }); break;
+        case "logout-teacher": state.teacherToken = null; state.superAdmin.loaded = false; state.superAdmin.students = []; state.superAdmin.teachers = []; setState({ teacher: null, view: "landing" }); break;
         case "refresh-status": refreshStudentStatus(); break;
         case "pick-student-account": pickStudentAccount(Number(el.dataset.idx)); break;
         case "refresh-teacher-status": refreshTeacherStatus(); break;
@@ -4136,8 +4145,13 @@ async function onStudentLogin() {
   setState({ loading: true, error: "" });
   try {
     const hash = await hashPassword(pw);
-    const rows = await sb(`students?name=eq.${encodeURIComponent(name)}&password_hash=eq.${hash}&select=*`);
-    if (!rows || !rows[0]) { setState({ loading: false, error: "이름 또는 비밀번호가 올바르지 않아요." }); return; }
+    const r = await rpc("student_login", { p_name: name, p_hash: hash });
+    if (!r || !r.ok) {
+      setState({ loading: false, error: r && r.error === "locked" ? "로그인을 너무 많이 틀렸어요. 15분 뒤에 다시 해 주세요." : "이름 또는 비밀번호가 올바르지 않아요." });
+      return;
+    }
+    state.studentToken = r.token;
+    const rows = r.students || [];
     if (rows.length > 1) {
       // 같은 이름 + 같은 비밀번호로 여러 반(예: 중급1, 중급2)에 각각 가입된 경우.
       // 예전에는 항상 첫 번째 계정만 로그인되어 다른 반 계정에는 로그인이 불가능했음 — 선택 화면을 보여줘서 해결.
@@ -4166,8 +4180,8 @@ async function switchStudentLevel() {
   if (!s) return;
   setState({ loading: true });
   try {
-    const rows = await sb(`students?name=eq.${encodeURIComponent(s.name)}&password_hash=eq.${encodeURIComponent(s.password_hash)}&select=*`);
-    const others = (rows || []).filter(r => r.id !== s.id);
+    const r = await rpc("student_accounts", { p_token: state.studentToken });
+    const others = ((r && r.students) || []).filter(x => x.id !== s.id);
     if (!others.length) { setState({ loading: false }); alert("전환할 수 있는 다른 단계 계정이 없어요."); return; }
     if (others.length === 1) {
       const student = others[0];
@@ -4193,44 +4207,43 @@ async function onStudentRegister() {
   if (!/^01[0-9]-?\d{3,4}-?\d{4}$/.test(phone)) { setState({ error: "전화번호를 정확히 입력해주세요. (예: 010-1234-5678)" }); return; }
   if (!teacher_id) { setState({ error: "담당 선생님을 선택해주세요." }); return; }
 
-  // 중복 가입 확인
-  // 1) 전화번호가 같고 단계(class_name)도 같으면 → 진짜 중복 가입(실수)이므로 완전 차단.
+  // 중복 가입 확인 (서버가 "있다/없다"만 알려 줌)
+  // 1) 전화번호가 같고 단계(class_name)·연도·학기도 같으면 → 진짜 중복 가입(실수)이므로 완전 차단.
   //    (같은 사람이 중급1/중급2처럼 다른 단계에 각각 가입하거나, 재수강으로 연도·학기를 바꿔 다시 가입하는 것은 정상 사용 방식이라 전화번호가 같아도 허용)
   // 2) 전화번호는 다른데 이름만 같으면(동명이인 가능성) → 한 번 경고만 하고, 확인 후 다시 제출하면 진행.
   setState({ loading: true, error: "" });
-  try {
-    const samePhoneSameClass = await sb(`students?phone=eq.${encodeURIComponent(phone)}&class_name=eq.${encodeURIComponent(class_name)}&year=eq.${year}&semester=eq.${semester}&select=id`);
-    if (samePhoneSameClass && samePhoneSameClass.length) {
-      setState({
-        loading: false,
-        error: `이미 이 전화번호로 '${classLabel(class_name)}' ${year}년 ${semester}학기에 가입된 계정이 있어요. 로그인 화면에서 로그인해주세요. 정보가 다르다면 담당 선생님께 문의해주세요.`
-      });
-      return;
-    }
-  } catch (e) { /* 확인 실패해도 가입 자체는 막지 않음 */ }
-
-  if (state.dupConfirmedName !== name) {
-    try {
-      const existingName = await sb(`students?name=eq.${encodeURIComponent(name)}&phone=neq.${encodeURIComponent(phone)}&select=id`);
-      if (existingName && existingName.length) {
-        setState({
-          loading: false,
-          dupConfirmedName: name,
-          error: `이미 '${name}'(으)로 등록된 학생이 있어요. 다른 사람이 맞다면 전화번호로 구분되니 걱정하지 않아도 돼요. 계속 진행하려면 '가입 신청하기'를 한 번 더 눌러주세요.`
-        });
-        return;
-      }
-    } catch (e) { /* 확인 실패해도 가입 자체는 막지 않음 */ }
+  let chk = {};
+  try { chk = (await rpc("student_signup_check", { p_name: name, p_phone: phone, p_class: class_name, p_year: year, p_sem: semester })) || {}; }
+  catch (e) { /* 확인 실패해도 가입 자체는 막지 않음 */ }
+  if (chk.same_phone_same_class) {
+    setState({
+      loading: false,
+      error: `이미 이 전화번호로 '${classLabel(class_name)}' ${year}년 ${semester}학기에 가입된 계정이 있어요. 로그인 화면에서 로그인해주세요. 정보가 다르다면 담당 선생님께 문의해주세요.`
+    });
+    return;
+  }
+  if (state.dupConfirmedName !== name && chk.same_name_other_phone) {
+    setState({
+      loading: false,
+      dupConfirmedName: name,
+      error: `이미 '${name}'(으)로 등록된 학생이 있어요. 다른 사람이 맞다면 전화번호로 구분되니 걱정하지 않아도 돼요. 계속 진행하려면 '가입 신청하기'를 한 번 더 눌러주세요.`
+    });
+    return;
   }
 
   setState({ loading: true, error: "" });
   try {
     const password_hash = await hashPassword(pw);
-    const rows = await sb("students", {
-      method: "POST",
-      body: { name, phone, year, semester, class_name, teacher_id, password_hash, status: "pending", belt_level: 1 }
-    });
-    const student = rows[0];
+    const r = await rpc("student_signup", { p_name: name, p_phone: phone, p_year: year, p_sem: semester, p_class: class_name, p_teacher: teacher_id, p_hash: password_hash });
+    if (!r || !r.ok) {
+      const msg = ({ dup_phone: `이미 이 전화번호로 '${classLabel(class_name)}' ${year}년 ${semester}학기에 가입된 계정이 있어요. 로그인 화면에서 로그인해주세요.`,
+        bad_name: "이름은 한글(숫자 포함 가능)로 입력해주세요.", bad_phone: "전화번호를 정확히 입력해주세요. (예: 010-1234-5678)",
+        bad_teacher: "담당 선생님을 다시 선택해주세요.", bad_password: "비밀번호를 다시 입력해주세요." })[r && r.error] || "가입하지 못했어요. 잠시 뒤 다시 해 주세요.";
+      setState({ loading: false, error: msg });
+      return;
+    }
+    state.studentToken = r.token;
+    const student = r.student;
     saveSession(student.id);
     setState({ loading: false, dupConfirmedName: null, student, view: "s_pending" });
   } catch (e) {
@@ -4242,8 +4255,9 @@ async function refreshStudentStatus() {
   if (!state.student) return;
   setState({ loading: true });
   try {
-    const rows = await sb(`students?id=eq.${state.student.id}&select=*`);
-    const student = rows[0];
+    const r = await rpc("student_get", { p_token: state.studentToken, p_id: String(state.student.id) });
+    if (!r || !r.ok) { setState({ loading: false, error: "로그인이 만료되었어요. 다시 로그인해 주세요." }); return; }
+    const student = r.student;
     setState({ loading: false, student, view: student.status === "approved" ? "s_home" : "s_pending" });
   } catch (e) {
     setState({ loading: false, error: e.message });
@@ -4259,9 +4273,13 @@ async function onTeacherLogin() {
   setState({ loading: true, error: "" });
   try {
     const hash = await hashPassword(pw);
-    const rows = await sb(`teachers?name=eq.${encodeURIComponent(name)}&password_hash=eq.${hash}&select=*`);
-    if (!rows || !rows[0]) { setState({ loading: false, error: "이름 또는 비밀번호가 올바르지 않아요." }); return; }
-    const teacher = rows[0];
+    const r = await rpc("teacher_login", { p_name: name, p_hash: hash });
+    if (!r || !r.ok) {
+      setState({ loading: false, error: r && r.error === "locked" ? "로그인을 너무 많이 틀렸어요. 15분 뒤에 다시 해 주세요." : "이름 또는 비밀번호가 올바르지 않아요." });
+      return;
+    }
+    state.teacherToken = r.token;
+    const teacher = r.teacher;
     const approved = !teacher.status || teacher.status === "approved";
     setState({ loading: false, teacher, view: approved ? "t_admin" : "t_pending" });
   } catch (e) {
@@ -4273,12 +4291,18 @@ async function onTeacherSignup() {
   const name = document.getElementById("ts-name").value.trim();
   const code = document.getElementById("ts-code").value.trim();
   const pw = document.getElementById("ts-pw").value;
-  if (code !== state.teacherSetupCode.trim()) { setState({ error: "설정 코드가 올바르지 않아요." }); return; }
   setState({ loading: true, error: "" });
   try {
     const password_hash = await hashPassword(pw);
-    const rows = await sb("teachers", { method: "POST", body: { name, password_hash, status: "pending" } });
-    setState({ loading: false, teacher: rows[0], view: "t_pending" });
+    const r = await rpc("teacher_signup", { p_name: name, p_code: code, p_hash: password_hash });
+    if (!r || !r.ok) {
+      const msg = ({ bad_code: "설정 코드가 올바르지 않아요.", locked: "설정 코드를 너무 많이 틀렸어요. 잠시 뒤에 다시 해 주세요.",
+        dup_name: "같은 이름의 선생님 계정이 이미 있어요.", bad_name: "이름을 확인해 주세요.", bad_password: "비밀번호를 다시 입력해 주세요." })[r && r.error] || "가입하지 못했어요.";
+      setState({ loading: false, error: msg });
+      return;
+    }
+    state.teacherToken = r.token;
+    setState({ loading: false, teacher: r.teacher, view: "t_pending" });
   } catch (e) {
     setState({ loading: false, error: e.message });
   }
@@ -4288,8 +4312,9 @@ async function refreshTeacherStatus() {
   if (!state.teacher) return;
   setState({ loading: true });
   try {
-    const rows = await sb(`teachers?id=eq.${state.teacher.id}&select=*`);
-    const teacher = rows[0];
+    const r = await rpc("teacher_get", { p_token: state.teacherToken });
+    if (!r || !r.ok) { setState({ loading: false, error: "로그인이 만료되었어요. 다시 로그인해 주세요." }); return; }
+    const teacher = r.teacher;
     const approved = !teacher.status || teacher.status === "approved";
     setState({ loading: false, teacher, view: approved ? "t_admin" : "t_pending" });
   } catch (e) {
@@ -4301,12 +4326,16 @@ async function onTeacherReset() {
   const name = document.getElementById("tr-name").value.trim();
   const code = document.getElementById("tr-code").value.trim();
   const pw = document.getElementById("tr-pw").value;
-  if (code !== state.teacherSetupCode.trim()) { setState({ error: "설정 코드가 올바르지 않아요.", msgOk: "" }); return; }
   setState({ loading: true, error: "", msgOk: "" });
   try {
     const password_hash = await hashPassword(pw);
-    const rows = await sb(`teachers?name=eq.${encodeURIComponent(name)}`, { method: "PATCH", body: { password_hash } });
-    if (!rows || !rows.length) { setState({ loading: false, error: "해당 이름의 계정을 찾을 수 없어요." }); return; }
+    const r = await rpc("teacher_reset", { p_name: name, p_code: code, p_hash: password_hash });
+    if (!r || !r.ok) {
+      const msg = ({ bad_code: "설정 코드가 올바르지 않아요.", locked: "설정 코드를 너무 많이 틀렸어요. 잠시 뒤에 다시 해 주세요.",
+        not_found: "해당 이름의 계정을 찾을 수 없어요.", bad_password: "비밀번호를 다시 입력해 주세요." })[r && r.error] || "재설정하지 못했어요.";
+      setState({ loading: false, error: msg, msgOk: "" });
+      return;
+    }
     setState({ loading: false, msgOk: "비밀번호가 재설정되었어요. 로그인해주세요." });
   } catch (e) {
     setState({ loading: false, error: e.message });
@@ -4320,20 +4349,15 @@ async function onChangeSetupCode() {
   if (state.teacher.id !== state.firstTeacherId) { setState({ settingsError: "설정 코드 변경은 관리자 계정만 할 수 있어요." }); return; }
   const current = document.getElementById("sc-current").value.trim();
   const next = document.getElementById("sc-new").value.trim();
-  if (current !== state.teacherSetupCode.trim()) { setState({ settingsError: "현재 설정 코드가 올바르지 않아요.", settingsMsgOk: "" }); return; }
   if (next.length < 4) { setState({ settingsError: "새 설정 코드는 4자 이상이어야 해요.", settingsMsgOk: "" }); return; }
   setState({ loading: true, settingsError: "", settingsMsgOk: "" });
   try {
-    // 값이 이미 있으면 갱신, 없으면 새로 생성 (upsert)
-    await sb(`app_settings?key=eq.${SETTINGS_KEY}`, {
-      method: "PATCH",
-      body: { value: next }
-    }).then(async rows => {
-      if (!rows || !rows.length) {
-        await sb("app_settings", { method: "POST", body: { key: SETTINGS_KEY, value: next } });
-      }
-    });
-    state.teacherSetupCode = next;
+    const r = await rpc("admin_change_setup_code", { p_token: state.teacherToken, p_current: current, p_next: next });
+    if (!r || !r.ok) {
+      const msg = ({ bad_code: "현재 설정 코드가 올바르지 않아요.", too_short: "새 설정 코드는 4자 이상이어야 해요.", forbidden: "설정 코드 변경은 관리자 계정만 할 수 있어요." })[r && r.error] || "변경하지 못했어요.";
+      setState({ loading: false, settingsError: msg, settingsMsgOk: "" });
+      return;
+    }
     setState({ loading: false, settingsMsgOk: "설정 코드가 변경됐어요. 동료 선생님들에게 새 코드를 알려주세요." });
   } catch (e) {
     setState({ loading: false, settingsError: "변경 중 오류: " + e.message });
@@ -4915,7 +4939,7 @@ window.addEventListener("unload", function () {});
 //     완전히 새로고침해서 처음부터 다시 시작하게 한다.
 window.addEventListener("pageshow", function (event) {
   if (event.persisted) {
-    try { sessionStorage.removeItem("kiip_student_id"); } catch (e) {}
+    try { sessionStorage.removeItem("kiip_student_id"); sessionStorage.removeItem("kiip_student_token"); } catch (e) {}
     location.reload();
   }
 });
