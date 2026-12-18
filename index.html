@@ -222,7 +222,9 @@
   table{width:100%; border-collapse:collapse; font-size:13.5px;}
   .table-wrap table{min-width:560px;}
 .table-wrap.past table{min-width:0;}
-.table-wrap.past td{padding:9px 4px; white-space:nowrap;}
+.table-wrap.past td{padding:8px 3px; font-size:12.5px; white-space:normal; word-break:keep-all;}
+.table-wrap.past td:first-child{white-space:nowrap;}
+.table-wrap.past .btn-sm{padding:6px 9px; font-size:12px;}
   th,td{text-align:left; padding:9px 8px; border-bottom:1px solid var(--border);}
   th{color:var(--text-faint); font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:0.5px;}
   tr:last-child td{border-bottom:none;}
@@ -420,7 +422,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-18-101";
+const APP_VERSION = "2026-12-18-102";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
