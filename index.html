@@ -423,7 +423,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-18-104";
+const APP_VERSION = "2026-12-18-105";
 try { const vt = document.getElementById("ver-tag"); if (vt) vt.textContent = "v" + APP_VERSION.split("-").pop(); } catch (e) {}
 const APP_VERSION_KEY = "kiip_app_version";
 
@@ -1292,7 +1292,7 @@ function viewStudentHome() {
     </button>` : ""}
     ${(s.class_name === "중급1" || s.class_name === "중급2") ? `<button class="action-card" data-act="open-read-game">
       <span class="icon">🎤</span>
-      <div class="title">읽기 게임 (시험판)</div>
+      <div class="title">읽기 게임</div>
       <div class="desc">1~16과 지문 읽고 대화 연습하기</div>
     </button>` : ""}
     <button class="action-card" data-act="start-wrong-note">
