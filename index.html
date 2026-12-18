@@ -221,6 +221,8 @@
   .table-wrap{overflow-x:auto; -webkit-overflow-scrolling:touch;}
   table{width:100%; border-collapse:collapse; font-size:13.5px;}
   .table-wrap table{min-width:560px;}
+.table-wrap.past table{min-width:0;}
+.table-wrap.past td{padding:9px 4px; white-space:nowrap;}
   th,td{text-align:left; padding:9px 8px; border-bottom:1px solid var(--border);}
   th{color:var(--text-faint); font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:0.5px;}
   tr:last-child td{border-bottom:none;}
@@ -418,7 +420,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-18-100";
+const APP_VERSION = "2026-12-18-101";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -2583,7 +2585,7 @@ function viewMidHome() {
   </div>
   <div class="card">
     <h3>지난 결과</h3>
-    ${past.length ? `<div class="table-wrap"><table><tbody>
+    ${past.length ? `<div class="table-wrap past"><table><tbody>
       ${past.map(r => `<tr><td>${examDate(r.submitted_at || r.created_at)}</td><td><b>${midScore(r.correct)}점</b> / 70</td><td>${r.correct}/${r.items.length}</td><td><button class="btn btn-sm btn-outline" data-act="mid-view" data-id="${r.id}">보기</button></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="lead">아직 없어요.</p>`}
     <div style="margin-top:14px;"><button class="link-btn" data-act="go-s-home">← 도장으로</button></div>
@@ -3000,7 +3002,7 @@ function viewExamHome() {
   </div>
   <div class="card">
     <h3>지난 결과</h3>
-    ${past.length ? `<div class="table-wrap"><table><tbody>
+    ${past.length ? `<div class="table-wrap past"><table><tbody>
       ${past.map(r => `<tr><td>${examDate(r.submitted_at || r.created_at)}</td><td><b>${Number(r.score)}점</b> / 65</td><td>${r.correct}/${r.items.length}</td><td><button class="btn btn-sm btn-outline" data-act="exam-view" data-id="${r.id}">보기</button></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="lead">아직 없어요.</p>`}
     <div style="margin-top:14px;"><button class="link-btn" data-act="go-s-home">← 도장으로</button></div>
