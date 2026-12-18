@@ -422,7 +422,7 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-18-102";
+const APP_VERSION = "2026-12-18-103";
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -1976,6 +1976,7 @@ function admSheetOpen(kind, id) {
     if (st && !ex) { alert("이 단계는 열어 줄 평가가 없어요."); return; }
     ADM.exam = ex ? ex.key : (ADM_EXAMS.find(e => ADM.rows.some(s => s.status === "approved" && s.class_name === e.cls)) || ADM_EXAMS[0]).key;
     ADM.sel = new Set(st ? [String(st.id)] : []);
+    ADM.examOnly = st ? String(st.id) : null;
     admExamRender();
   }
 }
@@ -2080,9 +2081,12 @@ async function admStageSave() {
 async function admExamRender() {
   const key = ADM.exam;
   const ex = ADM_EXAMS.find(e => e.key === key);
-  const head = `<h3>📝 평가 한 번에 열기</h3><p class="lead">어떤 평가를 열까요?</p>
+  const only = ADM.examOnly ? admStudent(ADM.examOnly) : null;
+  const head = only
+    ? `<h3>📝 ${escapeHtml(only.name)} 평가 열기</h3><p class="lead">이 학생에게만 ${escapeHtml(ex.label)}을 열어 줘요.</p>`
+    : `<h3>📝 평가 한 번에 열기</h3><p class="lead">어떤 평가를 열까요?</p>
     <div class="adm-seg">${ADM_EXAMS.map(e => `<button class="${e.key === key ? "on" : ""}" data-act="adm-exam-pick" data-v="${e.key}">${e.label}</button>`).join("")}</div>`;
-  const list = ADM.rows.filter(s => s.status === "approved" && s.class_name === ex.cls);
+  const list = ADM.rows.filter(s => s.status === "approved" && s.class_name === ex.cls && (!only || String(s.id) === ADM.examOnly));
   admShow(head + (ex.cls === "중급2" ? "" : `<div class="empty"><span class="spinner"></span></div>`));
   const info = {};
   if (ex.cls !== "중급2") {
@@ -2120,7 +2124,7 @@ async function admExamRender() {
   };
   const pickable = list.filter(s => { const id = String(s.id); return !admIsOpen(s.id, key) && !(ex.cls === "중급2" && admScore(s.id) >= MID_NEED_SCORE) && !(ex.cls !== "중급2" && (!info[s.id] || info[s.id].done || info[s.id].passed < info[s.id].half)); });
   ADM.sel = new Set([...ADM.sel].filter(id => pickable.some(s => String(s.id) === id)));
-  admShow(head + (list.length ? `<label class="adm-chk" style="font-weight:700"><input type="checkbox" data-act="adm-sel-all"> 모두 고르기</label>` + list.map(row).join("") : `<p class="lead" style="margin-top:12px;">이 평가를 열어 줄 학생이 없어요.</p>`) +
+  admShow(head + (list.length ? (only ? "" : `<label class="adm-chk" style="font-weight:700"><input type="checkbox" data-act="adm-sel-all"> 모두 고르기</label>`) + list.map(row).join("") : `<p class="lead" style="margin-top:12px;">이 평가를 열어 줄 학생이 없어요.</p>`) +
     `<div class="btns"><button class="btn" id="adm-go" data-act="adm-exam-go" ${ADM.sel.size ? "" : "disabled"}>${ADM.sel.size}명에게 열기</button><button class="btn btn-outline" data-act="adm-close">취소</button></div>`);
   ADM.pickable = pickable.map(s => String(s.id));
 }
