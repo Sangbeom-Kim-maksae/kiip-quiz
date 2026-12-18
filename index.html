@@ -400,6 +400,7 @@
 </style>
 </head>
 <body>
+<div id="ver-tag" style="position:fixed;left:6px;bottom:2px;font-size:10px;line-height:1;color:#888;opacity:.55;z-index:1;pointer-events:none"></div>
 <div id="app"></div>
 <div id="watermark-overlay"></div>
 <div id="capture-blur-guard">화면을 벗어나 문제가 가려졌습니다.<br>다시 돌아오면 자동으로 표시됩니다.</div>
@@ -422,7 +423,8 @@ const CLASS_OPTIONS = [
 ];
 /* 파일을 새로 배포할 때마다 이 값을 바꾸면, 예전 파일로 로그인해 있던 사람은
    새 파일을 열자마자 자동으로 로그아웃되고 처음 화면부터 다시 시작됨 */
-const APP_VERSION = "2026-12-18-103";
+const APP_VERSION = "2026-12-18-104";
+try { const vt = document.getElementById("ver-tag"); if (vt) vt.textContent = "v" + APP_VERSION.split("-").pop(); } catch (e) {}
 const APP_VERSION_KEY = "kiip_app_version";
 
 /* 벨트 레벨 메타 (KIIP 레벨 0~4 통과 시 다음 벨트로 승급) */
@@ -1288,10 +1290,10 @@ function viewStudentHome() {
       <div class="title">4단계 중간평가</div>
       <div class="desc" id="mid-desc">확인하는 중…</div>
     </button>` : ""}
-    ${s.class_name === "중급1" ? `<button class="action-card" data-act="open-read-game">
+    ${(s.class_name === "중급1" || s.class_name === "중급2") ? `<button class="action-card" data-act="open-read-game">
       <span class="icon">🎤</span>
       <div class="title">읽기 게임 (시험판)</div>
-      <div class="desc">1·2과 지문 읽고 대화 연습하기</div>
+      <div class="desc">1~16과 지문 읽고 대화 연습하기</div>
     </button>` : ""}
     <button class="action-card" data-act="start-wrong-note">
       <span class="icon">📌</span>
@@ -1802,7 +1804,7 @@ function viewTeacherAdmin() {
       <h2 style="margin:0;">${escapeHtml(state.teacher.name)} 선생님의 반</h2>
       <button class="link-btn" data-act="admin-refresh">↻ 새로고침</button>
     </div>
-    <div style="margin:8px 0;"><button class="btn btn-sm btn-outline" data-act="open-read-game-t">🎤 읽기 게임(시험판) 열어 보기</button></div>
+    <div style="margin:8px 0;"><button class="btn btn-sm btn-outline" data-act="open-read-game-t">🎤 읽기 게임 3단계 열어 보기</button> <button class="btn btn-sm btn-outline" data-act="open-read-game-t4">🎤 4단계 열어 보기</button></div>
     <p class="lead">가입 신청을 승인하거나 학생 비밀번호를 재설정할 수 있어요. '프로필·진도'에서 사진·한마디·점수·5단계 진도·배지·오답노트를 고치거나 지울 수 있어요. (점수·최근 활동은 화면을 처음 열었을 때 기준이니, 최신 정보가 필요하면 새로고침해주세요.)</p>
     <div id="admin-body">${state.loading ? '<div class="empty"><span class="spinner"></span></div>' : ""}</div>
   </div>
@@ -4208,8 +4210,9 @@ function bindEvents() {
         case "pick-student-account": pickStudentAccount(Number(el.dataset.idx)); break;
         case "refresh-teacher-status": refreshTeacherStatus(); break;
         case "start-quiz": startQuiz(); break;
-        case "open-read-game": location.href = "read.html?s=" + encodeURIComponent(state.student.id); break;
+        case "open-read-game": location.href = "read.html?s=" + encodeURIComponent(state.student.id) + (state.student.class_name === "중급2" ? "&lv=4" : ""); break;
         case "open-read-game-t": location.href = "read.html?s=teacher"; break;
+        case "open-read-game-t4": location.href = "read.html?s=teacher&lv=4"; break;
         case "pick-quiz-opt": pickQuizOpt(Number(el.dataset.idx)); break;
         case "check-quiz": checkQuiz(); break;
         case "quiz-next": quizNext(); break;
