@@ -448,7 +448,7 @@ $("rec").onclick=()=>{
 
 // 대화 연습
 const STEPS=[["①","보고 말하기"],["②","힌트 보고"],["③","안 보고"]];
-let step=0,turn=-1,drec=null,dtext="",didle=0,dnext=0,dstate="ready",res=[],pick=[];
+let step=0,turn=-1,drec=null,dtext="",dalts=[],didle=0,dnext=0,dstate="ready",res=[],pick=[];
 const markKeys=m=>m.replace(/‹([^›]*)›/g,"<u>$1</u>");
 const newPick=()=>{pick=TURNS.map(t=>Math.floor(Math.random()*t.ans.length))};
 function renderTalk(){
@@ -457,7 +457,7 @@ function renderTalk(){
  $("chat").innerHTML=turn<0&&!all?'<div class="heard" style="margin:0 0 10px">버튼을 누르면 앱이 먼저 말해요. 듣고 대답하세요.</div>':(turn<0?'<div class="heard" style="margin:0 0 10px">대화를 먼저 모두 읽어 보세요. 그다음 버튼을 누르세요.</div>':"")+TURNS.slice(0,all?TURNS.length:turn+1).map((t,i)=>{
   const r=res[i],a=t.ans[r?r.ans:pick[i]];
   const me=r||step==0?markKeys(a.m):step==1?a.keys.map(k=>"<u>"+k+"</u>").join(" · "):"( 대답해 보세요 )";
-  const fb=!r?"":(r.miss.length?`<small class="no">안 들린 말: ${r.miss.join(", ")}</small>`:'<small class="ok">✅ 잘했어요</small>')+(!r.quick?'<small class="no">⏱ 5초 안에 대답을 시작해 보세요</small>':r.lr<.8?'<small class="no">⏱ 조금 더 길게 말해 보세요</small>':"");
+  const fb=!r?"":(r.miss.length?`<small class="no">안 들린 말: ${r.miss.join(", ")}</small>`:'<small class="ok">✅ 잘했어요</small>')+(r.soft&&r.soft.length?`<small style="color:#f5dcab">🔊 소리가 조금 달라요: ${r.soft.join(", ")}</small>`:"")+(r.heard?`<small style="color:var(--faint)">앱이 들은 말: ${esc(r.heard)}</small>`:"")+(!r.quick?'<small class="no">⏱ 5초 안에 대답을 시작해 보세요</small>':r.lr<.8?'<small class="no">⏱ 조금 더 길게 말해 보세요</small>':"");
   return `<div class="say"><b>가</b>${t.q}</div><div class="say me ${i==turn&&!r?"now":""}"><b>나</b>${me}${fb}${r&&clips[i]?`<br><button class="b mine" data-i="${i}">🔊 내 대답 듣기</button>`:""}</div>`}).join("");
  if(step>0&&turn>=0&&$("dres").hidden){[...$("chat").children].forEach((e,i)=>{if(e.classList.contains("say")&&Math.floor(i/2)!==turn)e.hidden=true});$("chat").insertAdjacentHTML("afterbegin",`<div class="qcount">질문 ${turn+1} / ${TURNS.length}</div>`)}
  if(turn>=0){const e=$("chat").querySelectorAll(".say.me")[turn];if(e)e.scrollIntoView({block:"nearest"})}
@@ -470,11 +470,11 @@ function retryWith(msg){dstate="retry";$("dmsg").textContent=msg;btn("🎤 다�
 function listenMe(){
  if(dstate!=="asking"&&dstate!=="retry")return;
  if(!SR){retryWith("이 브라우저는 음성 인식이 안 돼요. Chrome에서 열어 주세요.");return}
- hush();dstate="listening";dtext="";vStart();let err="";const t0=performance.now();let started=0;
- const r=new SR();drec=r;r.lang="ko-KR";r.continuous=true;r.interimResults=true;
+ hush();dstate="listening";dtext="";dalts=[];vStart();let err="";const t0=performance.now();let started=0;
+ const r=new SR();drec=r;r.lang="ko-KR";r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
  r.onspeechstart=()=>{if(!started)started=performance.now()};
  r.onresult=e=>{if(!started)started=performance.now();r.quick=started-t0<=5000;r.st=started;r.last=performance.now();const a=[];for(const x of e.results){const t=x[0].transcript.trim();if(a.length&&t.startsWith(a[a.length-1]))a[a.length-1]=t;else a.push(t)}
-  dtext=a.join(" ");clearTimeout(didle);didle=setTimeout(said,5000)};
+  dtext=a.join(" ");const al=[];for(const x of e.results)for(let q=1;q<x.length;q++){const w=x[q].transcript.trim();if(w)al.push(w)}dalts=al;clearTimeout(didle);didle=setTimeout(said,5000)};
  r.onerror=e=>{if(e.error=="not-allowed"||e.error=="service-not-allowed")err="마이크 사용을 허용해 주세요.";else if(e.error=="network")err="인터넷 연결을 확인해 주세요."};
  r.onend=()=>{lastRec=performance.now();if(drec===r)judge(err)};
  drec.quick=false;
@@ -487,28 +487,38 @@ const CHO="ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ",JUNG="ㅏ�
 const JONG=["","ㄱ","ㄲ","ㄳ","ㄴ","ㄵ","ㄶ","ㄷ","ㄹ","ㄺ","ㄻ","ㄼ","ㄽ","ㄾ","ㄿ","ㅀ","ㅁ","ㅂ","ㅄ","ㅅ","ㅆ","ㅇ","ㅈ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
 const DBL={"ㄳ":["ㄱ","ㅅ"],"ㄵ":["ㄴ","ㅈ"],"ㄶ":["ㄴ","ㅎ"],"ㄺ":["ㄹ","ㄱ"],"ㄻ":["ㄹ","ㅁ"],"ㄼ":["ㄹ","ㅂ"],"ㄽ":["ㄹ","ㅅ"],"ㄾ":["ㄹ","ㅌ"],"ㄿ":["ㄹ","ㅍ"],"ㅀ":["ㄹ","ㅎ"],"ㅄ":["ㅂ","ㅅ"]};
 const FIN={"ㄱ":"ㄱ","ㄲ":"ㄱ","ㅋ":"ㄱ","ㄴ":"ㄴ","ㄷ":"ㄷ","ㅅ":"ㄷ","ㅆ":"ㄷ","ㅈ":"ㄷ","ㅊ":"ㄷ","ㅌ":"ㄷ","ㅎ":"ㄷ","ㄹ":"ㄹ","ㅁ":"ㅁ","ㅂ":"ㅂ","ㅍ":"ㅂ","ㅇ":"ㅇ"};
-function sound(str){
+const TEN={"ㄲ":"ㄱ","ㅋ":"ㄱ","ㄸ":"ㄷ","ㅌ":"ㄷ","ㅃ":"ㅂ","ㅍ":"ㅂ","ㅆ":"ㅅ","ㅉ":"ㅈ","ㅊ":"ㅈ"};
+function soundT(str,soft){
   const S=[...str].filter(c=>c>="가"&&c<="힣").map(c=>{const n=c.charCodeAt(0)-44032;return {c:CHO[Math.floor(n/588)],v:JUNG[Math.floor(n%588/28)],f:JONG[n%28]}});
   for(let i=0;i<S.length-1;i++){const s=S[i],nx=S[i+1];if(!s.f||s.f==="ㅇ"||nx.c!=="ㅇ")continue;
     if(DBL[s.f]){const [a,b]=DBL[s.f];s.f=a;if(b!=="ㅎ")nx.c=b}
     else if(s.f==="ㅎ")s.f="";
     else{nx.c=s.f;s.f=""}}
   const o=[];
-  S.forEach(s=>{if(s.c!=="ㅇ")o.push("c"+s.c);o.push("v"+(s.v==="ㅐ"?"ㅔ":s.v==="ㅒ"?"ㅖ":s.v));if(s.f){const f=DBL[s.f]?DBL[s.f][0]:s.f;o.push("f"+(FIN[f]||f))}});
+  S.forEach((s,i)=>{const c=soft&&TEN[s.c]||s.c;if(c!=="ㅇ")o.push({t:"c"+c,i});o.push({t:"v"+(s.v==="ㅐ"?"ㅔ":s.v==="ㅒ"?"ㅖ":s.v),i});if(s.f){const f=DBL[s.f]?DBL[s.f][0]:s.f;o.push({t:"f"+(FIN[f]||f),i})}});
   return o}
+/* soft=true: ㅂ/ㅍ·ㄷ/ㅌ·ㅈ/ㅊ·ㄱ/ㅋ(예사소리·거센소리·된소리)를 같은 소리로 봄 (내용을 말했는지 볼 때만 사용) */
+const sound=(str,soft)=>soundT(str,soft).map(x=>x.t);
 function near(a,b){let p=new Array(b.length+1).fill(0);for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}return Math.min(...p)}
-/* 핵심 표현을 말했는지: 글자가 같거나, 소리가 같거나, 3글자 이상은 소리가 한두 곳만 다른 정도까지 인정 */
-function heardKey(k,flat,said_,hu){const kh=han(k);if(!kh.length)return true;const ks=kh.join("");if(flat.includes(ks))return true;
-  if(kh.length>=5&&common(kh,said_)>=kh.length*.8)return true;
-  return near(sound(ks),hu)<=(kh.length<3?0:kh.length<8?1:2)}
+/* 핵심 표현을 말했는지 (1 = 들림, 0.5 = 내용은 맞지만 소리가 조금 다름, 0 = 안 들림)
+   글자가 같거나, 소리가 같거나, 소리가 한두 곳만 다른 정도까지 인정. 예시 대답 안에서의 소리(연음 포함)로도 비교하고,
+   예사소리·거센소리·된소리만 다른 경우는 0.5로 인정하되 학생에게는 "소리가 조금 달라요"라고 알려 줌 */
+function spanOf(a,k,soft){const ah=han(a).join(""),ks=han(k).join(""),p=ah.indexOf(ks);if(p<0)return sound(ks,soft);return soundT(ah,soft).filter(x=>x.i>=p&&x.i<p+ks.length).map(x=>x.t)}
+function keyScore(k,a,c){const kh=han(k);if(!kh.length)return 1;const ks=kh.join("");if(c.flat.includes(ks))return 1;
+  if(kh.length>=5&&common(kh,c.said)>=kh.length*.8)return 1;
+  const th=kh.length<3?0:kh.length<8?1:2;
+  if(near(sound(ks),c.hu)<=th||near(spanOf(a,k,false),c.hu)<=th)return 1;
+  if(near(spanOf(a,k,true),c.hs)<=th)return .5;
+  return 0}
+const mkHeard=s=>{const f=s.replace(/[^가-힣]/g,"");return {flat:f,said:han(f),hu:sound(f),hs:sound(f,true)}};
 function common(a,b){const d=new Array(b.length+1).fill(0);for(const x of a){let p=0;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=x==b[j-1]?p+1:Math.max(d[j],d[j-1]);p=t}}return d[b.length]}
 function judge(err){
  clearTimeout(didle);const quick=!!(drec&&drec.quick),dur=drec&&drec.st?((drec.last||drec.st)-drec.st)/1000:0;drec=null;
  const flat=dtext.replace(/[^가-힣]/g,""),t=TURNS[turn];
  if(!flat){vStop();retryWith(err||"목소리를 알아듣지 못했어요.");return}
-const said_=han(flat),heardU=sound(flat);let best=null;
- t.ans.forEach((a,ai)=>{const miss=a.keys.filter(k=>!heardKey(k,flat,said_,heardU));
-   const model=sound(han(a.t).join("")),c={ans:ai,miss,n:a.keys.length,same:common(model,heardU),len:model.length||1,quick};
+const C=mkHeard(dtext),CA=[...new Set(dalts)].map(mkHeard).filter(x=>x.flat);let best=null;
+ t.ans.forEach((a,ai)=>{const sc=a.keys.map(k=>Math.max(keyScore(k,a.t,C),...CA.map(x=>keyScore(k,a.t,x)))),miss=a.keys.filter((k,j)=>!sc[j]),soft=a.keys.filter((k,j)=>sc[j]===.5);
+   const model=sound(han(a.t).join(""),true),c={ans:ai,miss,soft,n:a.keys.length,same:common(model,C.hs),len:model.length||1,quick};
   c.v=(a.keys.length-miss.length)/a.keys.length*60+Math.min(1,c.same/c.len/.8)*30+(ai===pick[turn]?.001:0);if(!best||c.v>best.v)best=c});
  /* 바로 대답하기: 5초 안에 시작하고, 예시 대답을 천천히 말하는 시간(그 단계 천천히 속도)만큼 말하면 만점. 짧으면 그만큼 적게 */
  best.heard=dtext;best.dur=dur;best.exp=han(t.ans[best.ans].t).length/cps(true);best.lr=quick?Math.min(1,dur/best.exp):0;
@@ -523,7 +533,7 @@ function finishTalk(){
  const T=state.talk,prev=T.tries[step]?T.prev[step]:null,best=T.best[step],was=step<2&&talkOpened(step+1),wasP=passT(state,step);
  T.tries[step]++;T.prev[step]=score;T.best[step]=Math.max(best,score);save();
  if(score>=90&&!wasP)earn(CUR.id,"t"+step,step+1);
- const nowOpen=step<2&&talkOpened(step+1),miss=res.flatMap(r=>r.miss),f=x=>String(Math.round(x*10)/10);
+ const nowOpen=step<2&&talkOpened(step+1),miss=res.flatMap(r=>r.miss),soft=res.flatMap(r=>r.soft||[]),f=x=>String(Math.round(x*10)/10);
  dstate=step<2&&(score>=90||(!was&&nowOpen))?"clear":"fail";
  $("dmsg").textContent=!was&&nowOpen?`🔓 다음 단계가 열렸어요: ${STEPS[step+1].join(" ")}`:"";
  btn(dstate==="clear"?STEPS[step+1].join(" ")+" 시작 ▶":"↻ 다시 하기");
@@ -532,7 +542,7 @@ function finishTalk(){
  <div class="rline dim">${record(prev,score,best)}</div>
  <div class="rline">${score>=90?"통과! "+(step+1)+"점을 받았습니다.":"90점까지 "+(90-score)+"점 남았습니다. ("+T.tries[step]+"번 도전)"}</div>
  <details class="whyd"><summary class="why-h">왜 ${score}점인가요? (눌러서 보기)</summary><table class="why">
- <tr><td><b>핵심 표현</b><br>${keys}개 중 ${got}개를 말했습니다.${miss.length?" 안 들린 말: "+miss.join(", "):""}</td><td>${f(a)} / 60</td></tr>
+ <tr><td><b>핵심 표현</b><br>${keys}개 중 ${got}개를 말했습니다.${miss.length?" 안 들린 말: "+miss.join(", "):""}${soft.length?" 내용은 맞지만 소리가 조금 달랐던 말: "+soft.join(", "):""}</td><td>${f(a)} / 60</td></tr>
  <tr><td><b>문장 완성</b><br>예시 대답과 ${Math.round(rate*100)}% 같습니다. 80% 이상이면 만점입니다.</td><td>${f(b)} / 30</td></tr>
  <tr><td><b>바로 대답하기</b><br>${TURNS.length}번 중 ${quick}번을 5초 안에 시작했습니다. 5초 안에 시작해서 예시 대답을 말하는 시간(1초에 ${f(cps(true))}자 기준)만큼 말하면 만점이고, 짧게 말하면 그만큼 적어집니다. (평균 ${Math.round(lr*100)}%)</td><td>${f(c)} / 10</td></tr></table></details><div class="heard">앱이 들은 말: ${res.map(r=>esc(r.heard||"")).join(" / ")}</div>`;
  renderTalk();total();$("dres").scrollIntoView({behavior:"smooth",block:"start"});
@@ -625,4 +635,4 @@ async function syncIn(){meLine();if(!ONLINE)return;
   save()}catch(e){ME={err:1}}
  renderHome();if(CUR)renderTabs();flush()}
 renderHome();syncIn();
-</script><div style="position:fixed;left:6px;bottom:2px;font-size:10px;line-height:1;color:#888;opacity:.55;z-index:50;pointer-events:none">v105</div></body></html>
+</script><div style="position:fixed;left:6px;bottom:2px;font-size:10px;line-height:1;color:#888;opacity:.55;z-index:50;pointer-events:none">v106</div></body></html>
